@@ -2,10 +2,14 @@
 
 A unique apartment gate visitor app built around a different idea:
 **a person arrives and the gate itself starts talking** — it
-automatically captures their photo, asks by voice whether they want to
-come inside, go outside, or are an apartment owner, listens to the
-answers, submits the details automatically, asks the flat owner for
-permission, and issues an **entry pass**. **No video recording** — the
+automatically captures a **clear photo**, asks by voice whether they
+want to come inside, go outside, or are an apartment owner, listens to
+the answers, verifies a **mobile OTP**, submits the details
+automatically, asks the flat owner for permission, announces
+**"Permission granted. Thank you, &lt;name&gt;. Accepted. Please go
+inside."** and issues an **entry pass**. **Outing** permission is
+granted only when the person's **name + last 4 mobile digits** match
+their inside entry record. **No video recording** — the
 camera is used only for person detection, photo/ID capture and QR scan.
 
 Plain HTML/CSS/JS, zero build step, deployable on Vercel as a static site.
@@ -23,14 +27,16 @@ recommended**, and speech recognition needs internet.
 
 When a person comes to the gate, with **no tapping**:
 
-1. **Capture first** — the sensor detects the person (~1s sustained)
-   and **automatically captures the person's photo before asking
-   anything** (no video recording): it samples up to ~2s for a
-   stable/face frame, shows the captured photo with a spoken
-   **"Photo captured"**, and saves the entry draft with the photo and
-   timestamp. If the frame is unclear it says *"Please look at the
-   camera"* and retries up to 3 times, then offers manual
-   capture/upload fallback. Only after capture (or the fallback) does
+1. **Clear capture first** — the sensor detects the person (~1s
+   sustained) and **automatically captures the person's photo clearly
+   before asking anything** (no video recording): the camera is
+   requested at 1280×720, frames are sampled for sharpness/brightness
+   (blurry or dark frames are rejected), the best frame is saved as a
+   good-quality JPEG and shown large with a spoken **"Photo captured
+   clearly"**, and the entry draft is saved with the photo and
+   timestamp. If the frame is unclear/dark it says *"Please look at
+   the camera and stay still"* / *"face the light"* and auto-retakes
+   up to 3 times, then offers manual capture/upload fallback. Only after capture (or the fallback) does
    it ask the remaining details. If the person leaves before capture
    completes, an **abandoned** attempt is saved and it returns to
    watching — no entry is granted.
@@ -44,26 +50,44 @@ When a person comes to the gate, with **no tapping**:
    offers touch/type.
 3. **Branch by answer:**
    - **Visitor coming in** — asks in exact order: **1) name,
-     2) which room/flat they are going to, 3) reason why they came,
-     4) category confirmation** (visitor / delivery partner / service
-     / cab — a delivery-sounding reason is hinted automatically),
-     **5) mobile number** (record/contact only). After the mobile
-     answer the **details submit automatically** — no submit tap —
-     and it announces *"Details submitted automatically. Asking flat
-     owner permission."* Then ID-card photo if required,
-     **flat-owner permission**, **"Accepted. Please go inside."** on
-     approval or **"Declined. Your permission is rejected."** if
-     permission is not given, and the **QR entry pass** on approval.
+     2) which room/flat they are going to, 3) purpose/reason why they
+     came, 4) category confirmation** (visitor / delivery partner /
+     service / cab — a delivery-sounding reason is hinted
+     automatically), **5) mobile number, 6) mobile OTP** (6-digit,
+     5-minute expiry, 3 attempts, 30s resend cooldown; spoken or
+     typed digits). **Demo honesty:** this static build sends **no
+     real SMS** — the OTP appears in a clearly labelled **DEMO SMS
+     inbox** on the gate screen; real SMS needs a server provider
+     (MSG91/Twilio). If OTP verification fails/locks, entry is **not
+     granted** and the attempt is logged as denied. After OTP, ID-card
+     photo if required, details **submit automatically**, then
+     **flat-owner permission**. On approval it announces **"Permission
+     granted. Thank you, &lt;name&gt;. Accepted. Please go inside."**
+     (e.g. *"Permission granted. Thank you, Pawan."*) and issues the
+     **QR entry pass**; if permission is not given it announces
+     **"Declined. Your permission is rejected."** Admin can turn the
+     OTP requirement off in Settings (default **ON**).
    - **Flat owner coming in** — asks name and flat number, verifies
      resident **PIN** by voice, logs a resident entry and shows their
      entry pass
      (`category=flat-owner`, `direction=in`), welcomes them by voice.
      No owner-permission step.
-   - **Going out** — asks *"visitor or flat owner?"* Visitors say the
-     pass code / last 4 phone digits or show the QR pass to the
-     camera; the original entry is closed and an exit record
-     (`direction=out`, exit time + duration) is saved with a voice
-     goodbye. Flat owners verify their resident PIN and their exit is logged.
+   - **Going out (outing)** — asks *"visitor or flat owner?"* A
+     visitor must say their **full name** and the **last 4 digits of
+     their mobile number**. Outing permission is given **only if the
+     name matches (case-insensitive, reasonable fuzzy/partial) AND
+     the last 4 digits match the same inside entry record**:
+     *"Permission granted for outing. Thank you, &lt;name&gt;."* —
+     the entry is closed, duration is announced/saved, and the pass
+     is marked exited. If name/number do not match, it announces
+     **"Permission denied for outing. Name or mobile number does not
+     match."**, the person stays marked inside, the denied attempt
+     (photo, given name, given last-4, time, transcript) is logged
+     for admin (History → *Outing denied*), and they may retry up to
+     3 times before being directed to security/admin help. Showing
+     the **QR entry pass** to the camera remains an alternative exit
+     (verification method is recorded). Flat owners verify by
+     resident PIN, or name + last-4 matching their registered phone.
    - **Delivery partner / service** — name, room/flat, reason or
      company, category confirmation, mobile number, **automatic
      submit**, **mandatory flat-owner permission**, QR entry pass.
@@ -90,10 +114,10 @@ question wait time, greeting text and language. Spoken phone/flat/PIN
 digits are understood as digits or number words in English and Telugu.
 
 Speech recognition quality varies with accent, noise and internet;
-test with real people on the actual gate tablet. This is an
-**entry-pass system only**: there is no phone-code verification step;
-the phone number is collected for the record and blocked-number
-checks, and entry depends on flat-owner permission.
+test with real people on the actual gate tablet. Entry depends on
+**mobile OTP verification** (demo-delivered, see above) **and**
+flat-owner permission; outing depends on the **name + last-4 mobile
+match** rule.
 
 ## Manual entry flow (tap mode)
 
@@ -106,19 +130,22 @@ checks, and entry depends on flat-owner permission.
    asked. The draft record is saved with the photo from the start.
    A guest-pass strip accepts a 6-digit code from a flat owner —
    that counts as **owner pre-approval** (labelled as such), and
-   still captures photo + phone (record only).
+   still captures a clear photo, phone and mobile OTP.
 2. **One-sentence voice entry** — tap the mic and say e.g. *"My name is
    Ravi, going to flat 402, phone 9876543210, came to deliver a parcel"*
    (English or Telugu-roman style). Speech recognition (`en-IN` /
    `te-IN`) plus a typed box; name, flat, phone, vehicle number and
    reason keywords are parsed into editable fields for correction.
-3. **Details + automatic submit** — fields in order: name,
-   room/flat, reason, category (visitor / delivery partner / service /
-   cab / flat owner), mobile number. When the details are valid they
-   **submit automatically**; only an ID-card photo (admin setting;
-   default ON for Visitor/Service, OFF for Delivery/Cab, Aadhaar
-   masking warning) is captured first when required, then submission
-   happens by itself. Photos are compressed in the browser.
+3. **Details + mobile OTP + automatic submit** — fields in order:
+   name, room/flat, purpose/reason, category (visitor / delivery
+   partner / service / cab / flat owner), mobile number, then the
+   **mobile OTP** step (DEMO SMS inbox in this build — no real SMS;
+   6-digit, 5-min expiry, 3 attempts, resend after 30s). After OTP
+   verification, an ID-card photo (admin setting; default ON for
+   Visitor/Service, OFF for Delivery/Cab, Aadhaar masking warning)
+   is captured when required, then submission happens automatically.
+   Photos are captured at up to 1280×720 and saved as good-quality
+   JPEGs in the browser.
 4. **Mandatory flat-owner permission** — whoever comes (visitor,
    delivery, cab, service — every non-resident mode), entry is granted
    **only if the flat owner approves**. There are no bypasses: the
@@ -135,7 +162,8 @@ checks, and entry depends on flat-owner permission.
    ("Admin can approve if flat owner is unavailable", default OFF)
    can allow admin approval, recorded as `approver = admin`.
    Announcements are exact, spoken and on screen:
-   - Approved: **"Accepted. Please go inside."**
+   - Approved: **"Permission granted. Thank you, &lt;name&gt;.
+     Accepted. Please go inside."**
      (Telugu: "అంగీకరించబడింది. లోపలికి వెళ్ళండి.") then the QR pass.
    - Declined / no permission / timeout / Do Not Disturb / blocked:
      **"Declined. Your permission is rejected."**
@@ -158,14 +186,17 @@ checks, and entry depends on flat-owner permission.
    (average stay, longest stay) all use the same saved timestamps;
    people who never exit stay "inside" with a growing duration and
    overstay warning.
-6. **QR entry pass** — on grant, a prominent entry-pass card shows
-   photo, name, flat, reason, phone, entry time, big pass code, QR
+6. **QR entry pass + outing check** — on grant, a prominent
+   entry-pass card shows photo, name, flat, reason, phone,
+   **Mobile OTP verified** badge, entry time, big pass code, QR
    (encoding code/name/flat/entry time) and pass status
    (**active** while inside). The pass can be **downloaded as a PNG
-   image** or **printed**. It is valid for this entry only. Exit by
-   scanning the QR (BarcodeDetector or jsQR) or typing/saying the
-   pass code / last 4 phone digits closes the pass as
-   **used/exited** and records the duration. Guest passes created by
+   image** or **printed**. It is valid for this entry only. **Outing**
+   requires **name + last 4 mobile digits matching the inside
+   record** (voice or touch); QR-pass scan / typed pass code is an
+   alternative. The exit verification method is recorded on the
+   record and in CSV, and denied outing attempts are listed in
+   Admin → History (*Outing denied* filter). Guest passes created by
    the owner show **active / used / expired** status in the resident
    view.
 
@@ -227,7 +258,7 @@ reliability in low light.
   and CSV export (including entry-pass status), full
   visitor record (ID card is admin-only), blocked numbers, settings (hands-free
   auto-voice, question wait, greeting text,
-  owner-permission timeout (timeout always declines),
+  mobile-OTP toggle (default on), owner-permission timeout (timeout always declines),
   admin-can-approve toggle (default off), sensor detection, ID rules,
   overstay, language), reports (visitors per day 7/30 days,
   arrival hours, top flats, reasons, average + longest stay), and full data
@@ -249,7 +280,7 @@ python3 -m http.server 8000
 
 First run: open **Admin**, create your admin PIN, then in
 Admin → Flats reset the resident PINs for the sample flats
-(101, 202, 402), add resident phone numbers (record/contact), or
+(101, 202, 402), add resident phone numbers (for owner outing name+last-4 check), or
 add your real flats. Share each resident PIN privately —
 it is shown only once. On the gate screen, tap **🎙️ Enable hands-free voice** (one time)
 and allow camera + microphone; walk in front of the camera — your
@@ -289,6 +320,8 @@ and push/WhatsApp notifications for owner permission. Placeholder
 environment variables are in `.env.example` — never commit real
 secrets.
 
-> Future optional note: phone-code (OTP) verification is **not used**
-> in the current entry-pass version. It could be added later on a
-> server if the apartment ever wants phone-ownership checks.
+> **Mobile OTP honesty:** OTP is verified in the browser in this
+> demo build and shown in a labelled **DEMO SMS inbox** — **no real
+> SMS is sent**, so it does not yet prove phone ownership. Production
+> must generate/verify OTPs on a server and send them via MSG91/Twilio
+> (see `.env.example` placeholders).
