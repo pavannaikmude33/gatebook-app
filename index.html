@@ -1,508 +1,366 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GateBook — Smart Apartment Gate</title>
-<meta name="description" content="GateBook entry pass system: clear photo capture when a person arrives, voice details, mobile OTP, flat-owner permission, permission granted announcement, QR entry pass, and outing verified by name plus last 4 mobile digits (no video recording).">
-<meta name="theme-color" content="#07332f">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2307332f'/%3E%3Cpath d='M28 82V34a22 22 0 0 1 44 0v48h-14V34a8 8 0 0 0-16 0v48z' fill='%23f2a93b'/%3E%3C/svg%3E">
+<meta name="description" content="GateBook: person visible ayithe ventane clear photo, voice details, mobile OTP, flat-owner permission, entry pass, outing name + last 4 mobile digits check. No video recording.">
 <link rel="stylesheet" href="styles.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to main content</a>
 <header class="topbar">
-  <button class="brand" data-nav="gate" aria-label="GateBook home">
-    <span class="brand-mark" aria-hidden="true">GB</span>
-    <span class="brand-text"><strong>GateBook</strong><small data-i18n="tagline">Smart Apartment Gate</small></span>
-  </button>
-  <nav class="topnav" aria-label="Main">
-    <button data-nav="gate" data-i18n="navGate">Gate</button>
-    <button data-nav="inside"><span data-i18n="navInside">Inside Now</span> <span class="pill" id="insideCount">0</span></button>
-    <button data-nav="resident" data-i18n="navResident">Resident</button>
-    <button data-nav="admin" data-i18n="navAdmin">Admin</button></span>
-    <button id="langBtn" class="lang-btn" aria-label="Switch language">తెలుగు</button>
+  <div class="brand" onclick="showView('gate')" role="button" tabindex="0">
+    <div class="logo">G</div>
+    <div><strong>GateBook</strong><span data-i18n="tagline">Smart Apartment Gate</span></div>
+  </div>
+  <nav class="nav">
+    <button data-nav="gate" onclick="showView('gate')" data-i18n="navGate">Gate</button>
+    <button data-nav="inside" onclick="showView('inside')"><span data-i18n="navInside">Inside Now</span> <b id="insideCount" class="pill">0</b></button>
+    <button data-nav="resident" onclick="showView('resident')" data-i18n="navResident">Resident</button>
+    <button data-nav="admin" onclick="showView('admin')" data-i18n="navAdmin">Admin</button>
+    <button id="langBtn" class="lang" onclick="toggleLang()">తెలుగు</button>
   </nav>
 </header>
 
-<main id="main" class="wrap">
-  <!-- GATE HOME -->
-  <section id="view-gate" class="view active">
-    <div class="hero">
-      <div>
-        <p class="eyebrow" data-i18n="heroEyebrow">One sentence. One photo. One QR pass.</p>
-        <h1 data-i18n="heroTitle">Welcome to the gate</h1>
-        <p class="hero-sub" data-i18n="heroSub">Tap who you are, say one sentence, take a photo — the flat owner approves and you get a QR pass for exit.</p>
-      </div>
-      <div class="hero-clock"><span id="clockTime">--:--</span><small id="clockDate"></small></div>
-    </div>
-
-    <div class="tiles" role="list">
-      <button class="tile tile-visitor" data-mode="Visitor"><span class="tile-icon">🧑‍🤝‍🧑</span><strong data-i18n="mVisitor">Visitor</strong><small data-i18n="mVisitorSub">Guest visiting a flat</small></button>
-      <button class="tile tile-delivery" data-mode="Delivery"><span class="tile-icon">📦</span><strong data-i18n="mDelivery">Delivery</strong><small data-i18n="mDeliverySub">Parcel, food, courier</small></button>
-      <button class="tile tile-cab" data-mode="Cab"><span class="tile-icon">🚕</span><strong data-i18n="mCab">Cab / Vehicle</strong><small data-i18n="mCabSub">Pickup or drop</small></button>
-      <button class="tile tile-service" data-mode="Service"><span class="tile-icon">🛠️</span><strong data-i18n="mService">Service Staff</strong><small data-i18n="mServiceSub">Repair, maid, plumber</small></button>
-      <button class="tile tile-resident" data-mode="Resident"><span class="tile-icon">🏠</span><strong data-i18n="mResident">Resident In / Out</strong><small data-i18n="mResidentSub">I live here</small></button>
-      <button class="tile tile-exit" id="exitTile"><span class="tile-icon">🚪</span><strong data-i18n="mExit">Exit with QR / Code</strong><small data-i18n="mExitSub">Show your entry pass</small></button>
-    </div>
-
-    <div class="card handsfree-card" id="handsFreeCard">
-      <div class="row between wrap-row">
-        <h3 style="margin:0">🎙️ Hands-free voice entry</h3>
-        <label class="check hf-toggle"><input type="checkbox" id="hfToggle"> Automatic voice ON</label>
-      </div>
-      <p class="muted" id="hfGateStatus">Person raganey, camera lo kanipinchagane ventane GateBook clear photo teesukuntundi — when a person comes to the gate and is visible, GateBook immediately captures a clear photo, asks by voice (coming in / flat owner / going out / delivery), verifies mobile OTP, asks the flat owner for permission, announces “Permission granted. Thank you, &lt;name&gt;.” and issues an entry pass — no tapping needed. Outing needs name + last 4 mobile digits matching the entry record.</p>
-      <div class="row gap wrap-row">
-        <button id="hfEnableBtn" class="btn btn-amber big" type="button">🎙️ Enable hands-free voice</button>
-        <button id="hfStartNowBtn" class="btn btn-teal" type="button">▶ Start voice entry now (test)</button>
-      </div>
-      <p class="privacy-note" style="text-align:left">One tap is needed the first time so the browser can allow microphone, camera and speaker. After that, it watches automatically. Chrome is recommended.</p>
-    </div>
-
-    <div class="card sensor-card" id="sensorCard">
-      <div class="row between wrap-row">
-        <h3 style="margin:0">📷 <span data-i18n="sensorTitle">Gate sensor camera</span></h3>
-        <span id="sensorStateBadge" class="badge exited">Sensor off</span>
-      </div>
-      <div class="sensor-grid">
-        <div class="cam-frame sensor-frame">
-          <video id="sensorVideo" playsinline muted></video>
-          <div id="sensorIdleMsg" class="sensor-idle-msg">Sensor watching — photo capture only, no video recording</div>
-        </div>
-        <div>
-          <p id="sensorStatus" class="muted" role="status">Camera-motion sensor (virtual PIR): detects a person and captures a photo only. No video is recorded.</p>
-          <label class="muted" style="font-size:.85rem">Motion level</label>
-          <div class="motion-meter"><div id="motionFill"></div></div>
-          <p class="muted" id="sensorMeta" style="font-size:.88rem"></p>
-          <div class="row gap wrap-row">
-            <button id="sensorStartBtn" class="btn btn-teal" type="button">▶ Start sensor</button>
-            <button id="sensorStopBtn" class="btn btn-ghost hidden" type="button">Stop sensor</button>
-          </div>
-          <p class="privacy-note" style="text-align:left">🔒 Photo capture only for gate security — no video recording. Photos are visible only to the admin/resident for approval and deleted after 30 days.</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="pass-strip card">
-      <div>
-        <strong data-i18n="havePass">Have a guest pass code?</strong>
-        <p data-i18n="havePassSub">Enter the 6-digit code the flat owner sent you. This is owner pre-approval, so no waiting at the gate.</p>
-      </div>
-      <form id="guestPassForm" class="inline-form">
-        <label class="sr" for="guestPassCode">Guest pass code</label>
-        <input id="guestPassCode" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="off">
-        <button class="btn btn-amber" type="submit" data-i18n="usePass">Use pass</button>
-      </form>
-    </div>
-    <p class="privacy-note" data-i18n="privacyNote">🔒 Your photo is taken for gate security. No video is recorded. ID-card photos are visible only to the admin and are deleted after 30 days.</p>
-  </section>
-
-  <!-- ENTRY FLOW -->
-  <section id="view-entry" class="view">
-    <button class="back-btn" data-nav="gate">← <span data-i18n="back">Back</span></button>
-    <ol class="timeline" id="timeline">
-      <li data-step="photo" class="on"><span>1</span><em data-i18n="stPhoto">Photo</em></li>
-      <li data-step="speak"><span>2</span><em data-i18n="stSpeak">Speak</em></li>
-      <li data-step="otp"><span>3</span><em>Mobile OTP</em></li>
-      <li data-step="approval"><span>4</span><em data-i18n="stApproval">Approval</em></li>
-      <li data-step="pass"><span>5</span><em data-i18n="stPass">Entry Pass</em></li>
+<main>
+<!-- ================= GATE ================= -->
+<section id="view-gate" class="view">
+  <div class="hero">
+    <p class="eyebrow" data-i18n="heroEyebrow">Photo first. Voice next. Permission always.</p>
+    <h1 data-i18n="heroTitle">Welcome to the gate</h1>
+    <p class="sub" data-i18n="heroSub">Person camera lo kanipinchagane ventane clear photo teesukuntundi. Tarvata voice tho details, mobile OTP, flat-owner permission — appudu entry pass.</p>
+    <ol class="steps" id="gateSteps">
+      <li class="on"><span>1</span><em data-i18n="stPhoto">Photo</em></li>
+      <li><span>2</span><em data-i18n="stDetails">Details</em></li>
+      <li><span>3</span><em data-i18n="stOtp">Mobile OTP</em></li>
+      <li><span>4</span><em data-i18n="stApproval">Approval</em></li>
+      <li><span>5</span><em data-i18n="stPass">Entry Pass</em></li>
     </ol>
+  </div>
 
-    <div id="entryStepSpeak" class="entry-step">
-      <h2><span id="entryModeTitle">Visitor</span> — <span data-i18n="speakTitle">say it in one sentence</span></h2>
-      <p class="muted" data-i18n="speakHint">Example: “My name is Ravi, going to flat 402, phone 9876543210, came to deliver a parcel.”</p>
-      <div class="speak-box card">
-        <button id="micBtn" class="mic-btn" aria-label="Start voice input">🎙️</button>
-        <div class="speak-main">
-          <label for="sentenceInput" data-i18n="sentenceLabel">Your sentence (speak or type)</label>
-          <textarea id="sentenceInput" rows="3" placeholder="My name is Ravi, going to flat 402, phone 9876543210, came to visit my friend"></textarea>
-          <div class="row gap">
-            <button id="parseBtn" class="btn btn-teal" data-i18n="fillDetails">Fill my details</button>
-            <button id="speakPromptBtn" class="btn btn-ghost" type="button">🔊 <span data-i18n="hearPrompt">Hear prompt</span></button>
-            <span id="micStatus" class="muted" role="status"></span>
-          </div>
-        </div>
+  <div class="grid2">
+    <div class="card handsfree-card">
+      <div class="card-head"><h2>🎙️ <span data-i18n="hfTitle">Hands-free voice gate</span></h2><span id="sensorBadge" class="badge off">Sensor off</span></div>
+      <p id="hfStatus" class="muted">One tap tho enable cheyandi. Tarvata person raganey photo + voice flow automatic ga start avutundi — tapping avasaram ledu.</p>
+      <div class="sensor-wrap">
+        <video id="sensorVideo" autoplay muted playsinline></video>
+        <div id="sensorIdle" class="sensor-idle">📷<span>Camera preview ikkada kanipistundi</span></div>
+        <img id="sensorPhoto" class="sensor-photo hidden" alt="Captured person photo">
       </div>
-
-      <form id="detailsForm" class="card details-grid">
-        <h3 data-i18n="checkDetails">Check your details</h3>
-        <label><span data-i18n="fName">Full name</span><input id="fName" required autocomplete="name"></label>
-        <label><span data-i18n="fFlat">Flat / room number</span><select id="fFlat" required></select></label>
-        <label class="wide"><span data-i18n="fReason">Reason for visit</span><input id="fReason" required placeholder="Visiting friend / parcel delivery / AC repair"></label>
-        <label><span>Category</span><select id="fCategory">
-          <option value="visitor">Visitor</option><option value="delivery">Delivery partner</option>
-          <option value="service">Service</option><option value="cab">Cab / Vehicle</option>
-          <option value="flat-owner">Flat owner</option></select></label>
-        <label><span data-i18n="fPhone">Mobile number (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="OTP will be sent to this mobile"></label>
-        <label><span data-i18n="fVehicle">Vehicle number (if any)</span><input id="fVehicle" placeholder="TS09AB1234"></label>
-        <label class="wide hidden" id="residentPinBox"><span>Resident PIN (flat owner entry)</span><input id="fResidentPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Your resident PIN"></label>
-        <p id="detailsError" class="error wide" role="alert"></p>
-        <div class="wide row end"><button class="btn btn-amber big" type="submit"><span data-i18n="continuePhoto">Submit automatically</span> →</button></div>
-      </form>
+      <div class="meter"><div id="motionFill"></div></div>
+      <p id="sensorMeta" class="tiny muted"></p>
+      <div class="row">
+        <button id="hfEnableBtn" class="btn primary big" onclick="enableHandsFree()">🎙️ Enable hands-free gate</button>
+        <button id="hfStopBtn" class="btn ghost hidden" onclick="disableHandsFree()">Stop sensor</button>
+      </div>
+      <p class="privacy">🔒 <span data-i18n="privacy">Photo capture matrame — <b>no video recording</b>. Camera person detection, photo, pass scan kosame.</span></p>
     </div>
 
-    <div id="entryStepPhoto" class="entry-step hidden">
-      <h2 data-i18n="photoTitle">Photo time</h2>
-      <div class="photo-grid">
-        <div class="card cam-card">
-          <h3 data-i18n="facePhoto">Your photo</h3>
-          <div class="cam-frame">
-            <video id="camVideo" playsinline muted></video>
-            <img id="facePreview" class="hidden" alt="Captured visitor photo">
-            <div id="camCountdown" class="countdown hidden">3</div>
-            <div id="idGuide" class="id-guide hidden"><span data-i18n="idGuideText">Hold ID card inside this box</span></div>
-          </div>
-          <p id="camStatus" class="muted" role="status"></p>
-          <div class="row gap wrap-row">
-            <button id="startCamBtn" class="btn btn-teal" data-i18n="startCamera">Start camera</button>
-            <button id="captureBtn" class="btn btn-amber" disabled data-i18n="takePhoto">Take photo</button>
-            <button id="retakeBtn" class="btn btn-ghost hidden" data-i18n="retake">Retake</button>
-            <label class="btn btn-ghost file-btn"><span data-i18n="uploadPhoto">Upload instead</span><input id="faceUpload" type="file" accept="image/*" capture="user" hidden></label>
-          </div>
-        </div>
-        <div class="side-stack">
-          <div class="card" id="idCardBox">
-            <h3 data-i18n="idPhoto">ID card photo</h3>
-            <p class="muted" data-i18n="idHint">Hold your ID card in front of the camera. If it is Aadhaar, cover the first 8 digits with your fingers.</p>
-            <img id="idPreview" class="id-preview hidden" alt="Captured ID card">
-            <div class="row gap wrap-row">
-              <button id="captureIdBtn" class="btn btn-teal" disabled data-i18n="captureId">Capture ID card</button>
-              <label class="btn btn-ghost file-btn"><span data-i18n="uploadId">Upload ID</span><input id="idUpload" type="file" accept="image/*" capture="environment" hidden></label>
-            </div>
-          </div>
-        </div>
+    <div>
+      <div class="modes">
+        <button class="mode" onclick="startManual('visitor')"><span class="mode-ico">🧑</span><strong data-i18n="mVisitor">Visitor</strong><small data-i18n="mVisitorSub">Guest visiting a flat</small></button>
+        <button class="mode" onclick="startManual('delivery')"><span class="mode-ico">📦</span><strong data-i18n="mDelivery">Delivery</strong><small data-i18n="mDeliverySub">Parcel, food, courier</small></button>
+        <button class="mode" onclick="startManual('service')"><span class="mode-ico">🛠️</span><strong data-i18n="mService">Service Staff</strong><small data-i18n="mServiceSub">Repair, maid, plumber</small></button>
+        <button class="mode" onclick="startManual('cab')"><span class="mode-ico">🚕</span><strong data-i18n="mCab">Cab / Vehicle</strong><small data-i18n="mCabSub">Pickup or drop</small></button>
+        <button class="mode" onclick="startManual('flat-owner')"><span class="mode-ico">🏠</span><strong data-i18n="mResident">Flat Owner</strong><small data-i18n="mResidentSub">I live here</small></button>
+        <button class="mode outing" onclick="showView('exit')"><span class="mode-ico">🚪</span><strong data-i18n="mExit">Outing / Exit</strong><small data-i18n="mExitSub">Name + last 4 mobile digits</small></button>
       </div>
-      <p id="captureFirstStatus" class="muted" role="status"></p>
-      <p id="photoError" class="error" role="alert"></p>
-      <div class="row between wrap-row">
-        <button class="btn btn-ghost" id="backToSpeak">← <span data-i18n="back">Back</span></button>
-        <button class="btn btn-ghost hidden" id="photoFallbackBtn" type="button">Camera not working — continue without photo</button>
-        <button class="btn btn-amber big hidden" id="photoContinueBtn" type="button">Photo captured clearly ✓ — continue to details →</button>
-        <button class="btn btn-amber big" id="submitEntryBtn"><span data-i18n="requestEntry">Request entry</span> →</button>
+      <div class="card guest-card">
+        <h3>🎟️ <span data-i18n="havePass">Have a guest pass code?</span></h3>
+        <p class="muted" data-i18n="havePassSub">Flat owner pampina one-time code ivvandi. Adi owner pre-approval.</p>
+        <div class="row">
+          <input id="guestCode" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="off">
+          <button class="btn primary" onclick="useGuestPass()" data-i18n="usePass">Use pass</button>
+        </div>
+        <p id="guestMsg" class="msg"></p>
+      </div>
+      <p class="demo-note">ℹ️ Demo build: data ee browser lone save avutundi (localStorage). OTP demo ga screen meede kanipistundi — real SMS ki MSG91/Twilio connect cheyyali.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= MANUAL ENTRY ================= -->
+<section id="view-entry" class="view hidden">
+  <button class="btn ghost" onclick="showView('gate')">← <span data-i18n="back">Back</span></button>
+  <h1 id="entryTitle">Visitor entry</h1>
+  <ol class="steps" id="entrySteps">
+    <li data-step="photo"><span>1</span><em>Photo</em></li>
+    <li data-step="details"><span>2</span><em>Details</em></li>
+    <li data-step="otp"><span>3</span><em>Mobile OTP</em></li>
+    <li data-step="approval"><span>4</span><em>Approval</em></li>
+    <li data-step="pass"><span>5</span><em>Entry Pass</em></li>
+  </ol>
+
+  <div id="panel-photo" class="card panel">
+    <h2>📷 <span data-i18n="photoTitle">Photo first — clear ga</span></h2>
+    <p class="muted">Camera vaipu choosi nilabadi. Blurry/dark unte malli teeyandi.</p>
+    <div class="cam-wrap">
+      <video id="entryVideo" autoplay muted playsinline></video>
+      <img id="entryPhoto" class="hidden" alt="Your captured photo">
+    </div>
+    <p id="photoMsg" class="msg"></p>
+    <div class="row wrap">
+      <button class="btn" onclick="startEntryCamera()">Start camera</button>
+      <button class="btn primary" onclick="captureEntryPhoto()">📸 Take photo</button>
+      <label class="btn ghost file-btn">Upload photo<input id="photoUpload" type="file" accept="image/*" hidden></label>
+      <button id="photoNextBtn" class="btn primary hidden" onclick="entryToDetails()">Photo clear ✓ — details →</button>
+    </div>
+  </div>
+
+  <div id="panel-details" class="card panel hidden">
+    <h2>📝 <span data-i18n="detailsTitle">Your details</span></h2>
+    <div class="form">
+      <label><span data-i18n="fName">Full name</span><input id="fName" autocomplete="name" placeholder="e.g. Pawan Kumar"></label>
+      <label><span data-i18n="fFlat">Which flat / room?</span><select id="fFlat"></select></label>
+      <label id="wrapPurpose"><span data-i18n="fPurpose">Purpose — why have you come?</span><input id="fPurpose" placeholder="e.g. Parcel delivery / friend ni kalavadaniki"></label>
+      <label id="wrapCategory"><span data-i18n="fCategory">Category</span>
+        <select id="fCategory"><option value="visitor">Visitor</option><option value="delivery">Delivery</option><option value="service">Service</option><option value="cab">Cab / Vehicle</option></select></label>
+      <label id="wrapPhone"><span data-i18n="fPhone">Mobile number (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></label>
+      <label id="wrapVehicle"><span data-i18n="fVehicle">Vehicle number (if any)</span><input id="fVehicle" placeholder="TS 09 AB 1234"></label>
+      <label id="wrapPin" class="hidden"><span>Resident PIN</span><input id="fPin" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></label>
+    </div>
+    <p id="detailsMsg" class="msg"></p>
+    <button class="btn primary big" onclick="submitDetails()">Continue →</button>
+  </div>
+
+  <div id="panel-otp" class="card panel hidden">
+    <h2>📱 Mobile OTP verification</h2>
+    <div id="demoSms" class="demo-sms hidden"></div>
+    <label class="form-single">6-digit OTP<input id="otpInput" inputmode="numeric" maxlength="6" placeholder="------" autocomplete="one-time-code"></label>
+    <p id="otpMsg" class="msg"></p>
+    <div class="row">
+      <button class="btn primary big" onclick="verifyManualOtp()">Verify OTP</button>
+      <button class="btn ghost" onclick="resendManualOtp()">Resend OTP</button>
+    </div>
+  </div>
+
+  <div id="panel-approval" class="card panel hidden center">
+    <div class="spinner"></div>
+    <h2>⏳ Waiting for flat owner approval…</h2>
+    <p class="muted">Gate daggara wait cheyandi. Ee screen automatic ga update avutundi.</p>
+    <p id="approvalTimer" class="tiny muted"></p>
+    <button class="btn ghost" onclick="showView('resident')">Resident approval open chey (same-device demo)</button>
+    <button class="btn danger-ghost" onclick="cancelManual()">Cancel</button>
+  </div>
+
+  <div id="panel-result" class="card panel hidden center"></div>
+</section>
+
+<!-- ================= EXIT ================= -->
+<section id="view-exit" class="view hidden">
+  <button class="btn ghost" onclick="showView('gate')">← Back</button>
+  <h1>🚪 Outing / Exit</h1>
+  <p class="sub">Peru + mobile last 4 digits — entry record tho match ayithe ne outing permission.</p>
+  <div class="grid2">
+    <div class="card">
+      <h2>Name + last 4 digits</h2>
+      <div class="form">
+        <label>Full name<input id="exitName" placeholder="e.g. Pawan Kumar"></label>
+        <label>Last 4 digits of mobile<input id="exitLast4" inputmode="numeric" maxlength="4" placeholder="3210"></label>
+      </div>
+      <div class="cam-wrap small"><video id="exitVideo" autoplay muted playsinline></video><img id="exitPhoto" class="hidden" alt="Outing photo"></div>
+      <div class="row wrap">
+        <button class="btn" onclick="startExitCamera()">📷 Photo teeyandi</button>
+        <button class="btn primary big" onclick="submitExit()">Outing permission check</button>
       </div>
     </div>
-
-    <div id="entryStepOtp" class="entry-step hidden">
-      <div class="wait-card card center">
-        <div class="result-emoji">📱</div>
-        <h2>Mobile OTP verification</h2>
-        <p class="muted">OTP sent to mobile <strong id="otpPhoneLabel"></strong>. Enter the 6-digit OTP (valid 5 minutes, 3 attempts).</p>
-        <div id="demoSms" class="demo-sms hidden" role="status"></div>
-        <form id="otpForm" class="stack">
-          <label>6-digit OTP<input id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter OTP"></label>
-          <p id="otpError" class="error" role="alert"></p>
-          <button class="btn btn-amber big" type="submit">Verify OTP →</button>
-          <button class="btn btn-ghost" type="button" id="otpResendBtn">Resend OTP</button>
-        </form>
-        <p class="muted">Demo build: no real SMS is sent — the OTP appears in the labelled DEMO SMS inbox above. Real SMS needs a server provider (MSG91/Twilio).</p>
+    <div class="card">
+      <h2>Entry pass code (alternative)</h2>
+      <div class="form"><label>Pass code<input id="exitCode" placeholder="e.g. GB-123456" autocomplete="off"></label></div>
+      <div class="row wrap">
+        <button class="btn" onclick="scanPassCode()">Scan pass with camera</button>
+        <button class="btn primary" onclick="submitExitByCode()">Exit with pass code</button>
       </div>
+      <p class="tiny muted">Pass code entry pass meeda untundi. Scan browser support unte pani chestundi; lekapothe code type cheyandi.</p>
     </div>
+  </div>
+  <div id="exitResult" class="card hidden center"></div>
+</section>
 
-    <div id="entryStepWait" class="entry-step hidden">
-      <div class="wait-card card center">
-        <div class="spinner" aria-hidden="true"></div>
-        <h2 data-i18n="waitingTitle">Waiting for flat owner approval…</h2>
-        <p id="waitingText" class="muted"></p>
-        <div id="waitingSummary"></div>
-        <p class="wait-countdown" id="waitingCountdown" role="status"></p>
-        <p class="muted" data-i18n="waitingHint">Please wait at the gate. This screen updates automatically.</p>
-        <button class="btn btn-ghost" data-nav="gate" data-i18n="cancelWait">Cancel and go back</button>
-      </div>
+<!-- ================= INSIDE ================= -->
+<section id="view-inside" class="view hidden">
+  <h1>🏢 Inside now</h1>
+  <p class="sub">Lopala unna varu, entry time, live duration.</p>
+  <div id="insideList" class="list"></div>
+</section>
+
+<!-- ================= RESIDENT ================= -->
+<section id="view-resident" class="view hidden">
+  <h1>🏠 Resident</h1>
+  <div id="residentLogin" class="card narrow">
+    <h2>Flat owner login</h2>
+    <div class="form">
+      <label>Your flat<select id="resFlat"></select></label>
+      <label>Resident PIN<input id="resPin" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></label>
     </div>
-
-    <div id="entryStepResult" class="entry-step hidden"></div>
-  </section>
-
-  <!-- EXIT -->
-  <section id="view-exit" class="view">
-    <button class="back-btn" data-nav="gate">← <span data-i18n="back">Back</span></button>
-    <h2>Outing / Exit — name + last 4 mobile digits</h2>
-    <div class="photo-grid">
-      <div class="card cam-card">
-        <div class="cam-frame">
-          <video id="exitVideo" playsinline muted></video>
-          <div class="scan-guide"></div>
-        </div>
-        <p id="exitCamStatus" class="muted" role="status"></p>
-        <div class="row gap">
-          <button id="startScanBtn" class="btn btn-teal" data-i18n="scanQr">Scan QR with camera</button>
-          <button id="stopScanBtn" class="btn btn-ghost hidden" data-i18n="stop">Stop</button>
-        </div>
+    <p id="resMsg" class="msg"></p>
+    <button class="btn primary big" onclick="residentLogin()">Login</button>
+    <p class="tiny muted">PIN admin set chestaru. PIN lekapothe admin ni adagandi.</p>
+  </div>
+  <div id="residentHome" class="hidden">
+    <div class="row space"><h2 id="resTitle"></h2><button class="btn ghost" onclick="residentLogout()">Logout</button></div>
+    <h3>⏳ Waiting for your approval <span id="resWaitCount" class="pill"></span></h3>
+    <div id="resApprovals" class="list"></div>
+    <div class="grid2">
+      <div class="card">
+        <h3>🎟️ Guest pass code</h3>
+        <p class="muted">Expecting someone? One-time code create chesi vallaki pampandi.</p>
+        <label>Valid for
+          <select id="guestHours"><option value="2">2 hours</option><option value="6">6 hours</option><option value="24">24 hours</option></select></label>
+        <button class="btn primary" onclick="createGuestPass()">Create pass code</button>
+        <div id="guestPassOut"></div>
       </div>
       <div class="card">
-        <h3>Outing permission check</h3>
-        <p class="muted">Say/type your <strong>name</strong> and the <strong>last 4 digits of your mobile number</strong>. Permission is granted only if both match your entry record — otherwise outing is denied and logged. QR entry-pass scan (left) is an alternative.</p>
-        <form id="exitForm" class="stack">
-          <label>Your full name<input id="exitName" autocomplete="name" placeholder="e.g. Pawan"></label>
-          <label>Last 4 digits of mobile number<input id="exitLast4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="e.g. 3210"></label>
-          <label>Or pass code (alternative)<input id="exitCode" autocomplete="off" placeholder="e.g. GB-482913"></label>
-          <button class="btn btn-amber big" type="submit">Verify &amp; mark my exit</button>
-        </form>
-        <div id="exitResult"></div>
+        <h3>🔕 Do Not Disturb</h3>
+        <p class="muted">DND on unte visitors ki permission ivvabadadu.</p>
+        <label class="check"><input type="checkbox" id="resDnd" onchange="toggleDnd()"> DND on</label>
       </div>
     </div>
-  </section>
+    <h3>📋 Today's visitors to my flat</h3>
+    <div id="resToday" class="list"></div>
+  </div>
+</section>
 
-  <!-- INSIDE NOW -->
-  <section id="view-inside" class="view">
-    <div class="row between wrap-row">
-      <h2 data-i18n="insideTitle">Inside now</h2>
-      <input id="insideSearch" type="search" placeholder="Search name, flat, phone…" aria-label="Search people inside">
+<!-- ================= ADMIN ================= -->
+<section id="view-admin" class="view hidden">
+  <h1>🛡️ Admin</h1>
+  <div id="adminSetup" class="card narrow hidden">
+    <h2>First-run setup — admin PIN set cheyandi</h2>
+    <div class="form">
+      <label>New admin PIN (4-8 digits)<input id="adminPinNew" type="password" inputmode="numeric" maxlength="8"></label>
+      <label>Confirm PIN<input id="adminPinConfirm" type="password" inputmode="numeric" maxlength="8"></label>
     </div>
-    <div id="insideGrid" class="people-grid"></div>
-    <p id="insideEmpty" class="empty hidden" data-i18n="insideEmpty">Nobody is inside right now. 🎉</p>
-  </section>
+    <p id="adminSetupMsg" class="msg"></p>
+    <button class="btn primary big" onclick="adminSetupPin()">Set admin PIN</button>
+  </div>
+  <div id="adminLogin" class="card narrow hidden">
+    <h2>Admin login</h2>
+    <div class="form"><label>Admin PIN<input id="adminPin" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></label></div>
+    <p id="adminMsg" class="msg"></p>
+    <button class="btn primary big" onclick="adminLogin()">Login</button>
+  </div>
 
-  <!-- RESIDENT -->
-  <section id="view-resident" class="view">
-    <h2 data-i18n="residentTitle">Resident</h2>
-    <div id="residentLogin" class="card narrow">
-      <p class="muted" data-i18n="residentHint">Choose your flat and enter your resident PIN (given by the admin).</p>
-      <form id="residentLoginForm" class="stack">
-        <label><span data-i18n="fFlat">Flat number</span><select id="resFlat"></select></label>
-        <label><span data-i18n="resPin">Resident PIN</span><input id="resPin" type="password" inputmode="numeric" maxlength="8" required></label>
-        <p id="resLoginError" class="error" role="alert"></p>
-        <button class="btn btn-teal big" type="submit" data-i18n="login">Login</button>
-      </form>
+  <div id="adminHome" class="hidden">
+    <div class="row space"><h2>Dashboard</h2><div class="row"><button class="btn" onclick="exportCsv()">⬇ CSV export</button><button class="btn ghost" onclick="adminLogout()">Logout</button></div></div>
+    <div id="adminStats" class="stats"></div>
+
+    <div class="card">
+      <h3>⏳ Waiting approvals</h3>
+      <div id="adminWaiting" class="list"></div>
     </div>
-    <div id="residentHome" class="hidden">
-      <div class="row between wrap-row">
-        <h3 id="residentHello"></h3>
-        <button class="btn btn-ghost" id="residentLogout" data-i18n="logout">Logout</button>
-      </div>
+
+    <div class="grid2">
       <div class="card">
-        <h3>⏳ <span data-i18n="waitingApprovals">Waiting for your approval</span></h3>
-        <div id="approvalList"></div>
+        <h3>🏢 Flats & residents</h3>
+        <div id="flatList" class="list"></div>
+        <h4>Add flat</h4>
+        <div class="form">
+          <label>Flat / room<input id="newFlat" placeholder="e.g. 503"></label>
+          <label>Resident name<input id="newResident" placeholder="Resident peru"></label>
+          <label>Resident mobile<input id="newResPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></label>
+          <label>Resident PIN<input id="newResPin" inputmode="numeric" maxlength="8" placeholder="4-8 digits"></label>
+        </div>
+        <button class="btn primary" onclick="addFlat()">Add flat</button>
+        <p id="flatMsg" class="msg"></p>
       </div>
-      <div class="card">
-        <h3>🏠 Currently inside your flat</h3>
-        <div id="residentInside"></div>
-      </div>
-      <div class="card">
-        <h3>🔔 My permission preferences</h3>
-        <form id="residentPrefsForm" class="stack">
-          <label class="check"><input type="checkbox" id="prefDnd"> Do not disturb — auto-deny all visitors (guest passes still work)</label>
-          <p class="muted">🔒 Flat-owner approval is mandatory for every visitor, delivery, cab and service entry — it cannot be switched off. Only a guest pass you create counts as your pre-approval.</p>
-          <div class="row gap"><button class="btn btn-teal" type="submit">Save preferences</button>
-          <span id="prefsSaved" class="muted" role="status"></span></div>
-        </form>
-      </div>
-      <div class="grid-2">
+
+      <div>
         <div class="card">
-          <h3>🎟️ <span data-i18n="guestPass">Guest pass</span></h3>
-          <p class="muted" data-i18n="guestPassHint">Expecting someone? Make a one-time code and send it to them.</p>
-          <form id="createPassForm" class="stack">
-            <label><span data-i18n="validFor">Valid for</span>
-              <select id="passValidity"><option value="1">Today</option><option value="3">3 days</option><option value="7">7 days</option></select></label>
-            <button class="btn btn-amber" type="submit" data-i18n="createPass">Create pass code</button>
-          </form>
-          <div id="myPasses"></div>
-        </div>
-        <div class="card">
-          <h3>📋 <span data-i18n="todayVisitors">Today's visitors to your flat</span></h3>
-          <div id="residentVisitors"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ADMIN -->
-  <section id="view-admin" class="view">
-    <h2>Admin</h2>
-    <div id="adminSetup" class="card narrow hidden">
-      <h3>👋 First-time setup</h3>
-      <p class="muted">Create your admin PIN. It is stored only as a hash on this device — write it down somewhere safe. Then add your flats below after login. Sample flats 101, 202 and 402 are already added; reset their resident PINs from the Flats tab.</p>
-      <form id="adminSetupForm" class="stack">
-        <label>New admin PIN (4–8 digits)<input id="setupPin" type="password" inputmode="numeric" minlength="4" maxlength="8" required></label>
-        <label>Repeat PIN<input id="setupPin2" type="password" inputmode="numeric" minlength="4" maxlength="8" required></label>
-        <p id="setupError" class="error" role="alert"></p>
-        <button class="btn btn-amber big" type="submit">Create admin PIN</button>
-      </form>
-    </div>
-    <div id="adminLogin" class="card narrow hidden">
-      <form id="adminLoginForm" class="stack">
-        <label>Admin PIN<input id="adminPin" type="password" inputmode="numeric" maxlength="8" required></label>
-        <p id="adminLoginError" class="error" role="alert"></p>
-        <button class="btn btn-teal big" type="submit">Login</button>
-      </form>
-    </div>
-    <div id="adminHome" class="hidden">
-      <div class="row between wrap-row">
-        <div class="tabs" role="tablist">
-          <button data-atab="dash" class="on">Dashboard</button>
-          <button data-atab="flats">Flats</button>
-          <button data-atab="history">History</button>
-          <button data-atab="reports">Reports</button>
-          <button data-atab="blocked">Blocked</button>
-          <button data-atab="settings">Settings</button>
-        </div>
-        <button class="btn btn-ghost" id="adminLogout">Logout</button>
-      </div>
-
-      <div id="atab-dash" class="atab">
-        <div class="stats" id="adminStats"></div>
-        <div class="card"><h3>⏳ Waiting approvals (all flats)</h3><div id="adminWaiting"></div></div>
-        <div class="card"><h3>🏠 Inside now (longest first)</h3><div id="adminInside"></div></div>
-        <div class="card"><h3>⚠️ Overstay warnings</h3><div id="adminOverstay"></div></div>
-      </div>
-
-      <div id="atab-flats" class="atab hidden">
-        <div class="grid-2">
-          <form id="flatForm" class="card stack">
-            <h3 id="flatFormTitle">Add flat</h3>
-            <input type="hidden" id="flatId">
-            <label>Flat number<input id="flatNumber" required placeholder="402"></label>
-            <label>Resident name<input id="flatResident" required placeholder="Full name"></label>
-            <label>Resident phone<input id="flatPhone" inputmode="numeric" maxlength="13" placeholder="10-digit phone"></label>
-            <p id="flatError" class="error" role="alert"></p>
-            <div class="row gap"><button class="btn btn-teal" type="submit">Save flat</button>
-            <button class="btn btn-ghost hidden" type="button" id="flatCancel">Cancel edit</button></div>
-            <p class="muted">A resident PIN is generated when a flat is added and shown once. Share it with the resident privately.</p>
-          </form>
-          <div class="card"><h3>Flats</h3><div id="flatList"></div></div>
-        </div>
-      </div>
-
-      <div id="atab-history" class="atab hidden">
-        <div class="card">
-          <div class="filters">
-            <label>Date<input type="date" id="histDate"></label>
-            <label>Flat<select id="histFlat"><option value="">All flats</option></select></label>
-            <label>Category<select id="histCategory"><option value="">All</option><option value="visitor">Visitor</option><option value="flat-owner">Flat owner</option><option value="delivery">Delivery</option><option value="service">Service</option><option value="cab">Cab</option></select></label>
-            <label>Direction<select id="histDirection"><option value="">All</option><option value="in">Coming in</option><option value="out">Going out</option></select></label>
-            <label>Status<select id="histStatus"><option value="">All</option><option value="waiting">Waiting</option><option value="inside">Inside</option><option value="exited">Exited</option><option value="denied">Denied</option><option value="abandoned">Abandoned</option><option value="incomplete">Incomplete (voice in progress)</option><option value="exit-denied">Outing denied (security attempts)</option></select></label>
-            <label>Search<input type="search" id="histSearch" placeholder="Name or phone"></label>
-            <button class="btn btn-teal" id="exportCsvBtn">⬇ Export CSV</button>
+          <h3>⚙️ Settings</h3>
+          <div class="form">
+            <label>Approval timeout (seconds)<input id="setTimeout" type="number" min="30" max="600"></label>
+            <label>Overstay highlight (hours)<input id="setOverstay" type="number" min="1" max="48"></label>
+            <label>Sensor sensitivity
+              <select id="setSensitivity"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+            <label>Default language
+              <select id="setLang"><option value="en">English</option><option value="te">తెలుగు</option></select></label>
           </div>
-          <div id="historyList" class="history-list"></div>
+          <label class="check"><input type="checkbox" id="setOtp"> 📱 Mobile OTP required (default ON, demo SMS)</label>
+          <label class="check"><input type="checkbox" id="setAdminApprove"> Admin can approve/decline waiting entries</label>
+          <label class="check"><input type="checkbox" id="setIdPhoto"> ID-card photo also capture (optional, default off)</label>
+          <p class="tiny muted">🔒 Flat-owner approval mandatory — off cheyyaledu. Timeout ayithe declined, auto-allow ledu.</p>
+          <button class="btn primary" onclick="saveSettings()">Save settings</button>
+          <p id="settingsMsg" class="msg"></p>
         </div>
-      </div>
-
-      <div id="atab-reports" class="atab hidden">
-        <div class="row gap"><button class="btn btn-teal" data-report-days="7">Last 7 days</button>
-        <button class="btn btn-ghost" data-report-days="30">Last 30 days</button></div>
-        <div id="reportBox"></div>
-      </div>
-      <div id="atab-blocked" class="atab hidden">
-        <div class="grid-2">
-          <form id="blockedForm" class="card stack">
-            <h3>Block a phone number</h3>
-            <label>Phone (10 digits)<input id="blockedPhone" inputmode="numeric" maxlength="13" required></label>
-            <label>Reason<input id="blockedReason" placeholder="Why blocked?"></label>
-            <button class="btn btn-amber" type="submit">Block number</button>
-          </form>
-          <div class="card"><h3>Blocked numbers</h3><div id="blockedList"></div></div>
+        <div class="card">
+          <h3>🚫 Blocked mobile numbers</h3>
+          <div class="row"><input id="blockPhone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile"><button class="btn danger" onclick="addBlocked()">Block</button></div>
+          <div id="blockedList" class="list"></div>
         </div>
-      </div>
-
-      <div id="atab-settings" class="atab hidden">
-        <form id="settingsForm" class="card stack narrow">
-          <h3>Gate settings</h3>
-          <label class="check"><input type="checkbox" id="setApproval" checked disabled> 🔒 Flat-owner approval is mandatory for every non-resident entry (visitor, delivery, cab, service) — always on, cannot be switched off. Flat owners entering their own flat verify by resident PIN instead. Mobile OTP verification (below) happens before the permission request.</label>
-          <label class="check"><input type="checkbox" id="setOtpRequired" checked> 📱 Mobile OTP verification required for visitor/delivery/service/cab entry (default ON; 6-digit, 5-min expiry, 3 attempts). Demo build shows OTP in a labelled DEMO SMS inbox — no real SMS until a server provider (MSG91/Twilio) is connected.</label>
-          <p class="muted">🔒 Outing verification is always on: exit permission only when name + last 4 mobile digits match the inside entry record (QR pass scan is an alternative). Mismatches are denied and logged in History → “Outing denied”.</p>
-          <label class="check"><input type="checkbox" id="setAdminCanApprove"> Admin can approve if flat owner is unavailable (recorded as approver = admin; default off — only the flat owner approves)</label>
-          <label class="check"><input type="checkbox" id="setIdVisitor"> ID card photo required — Visitor &amp; Service Staff</label>
-          <label class="check"><input type="checkbox" id="setIdDelivery"> ID card photo required — Delivery &amp; Cab</label>
-          <label>Flat-owner permission timeout (seconds)
-            <select id="setApprovalTimeout"><option value="60">60</option><option value="120">120</option><option value="300">300</option></select></label>
-          <p class="muted">🔒 If the flat owner does not respond in time, entry is <strong>declined</strong> ("Declined. Your permission is rejected.") — there is no auto-allow.</p>
-          <hr>
-          <h4 style="margin:.2rem 0">📷 Gate sensor (photo capture only — no video recording)</h4>
-          <label class="check"><input type="checkbox" id="setSensor"> Sensor person detection enabled (photo capture only, no video recording)</label>
-          <label>Sensor sensitivity
-            <select id="setSensitivity"><option value="low">Low (less sensitive)</option><option value="medium">Medium</option><option value="high">High (more sensitive)</option></select></label>
-          <label>Person-left / re-arm after no person/motion for (seconds)
-            <select id="setStopSeconds"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option></select></label>
-          <hr>
-          <h4 style="margin:.2rem 0">🎙️ Hands-free automatic voice</h4>
-          <label class="check"><input type="checkbox" id="setAutoVoice"> Automatic voice conversation when a person arrives at the gate</label>
-          <label>Voice question wait time (seconds, repeated once if no answer)
-            <select id="setHfTimeout"><option value="5">5</option><option value="8">8</option><option value="12">12</option></select></label>
-          <label>Greeting text (leave empty for default English/Telugu greeting)
-            <input id="setGreeting" placeholder="Welcome to GateBook."></label>
-          <hr>
-          <label>Overstay warning after (hours)
-            <select id="setOverstay"><option>4</option><option>8</option><option>12</option><option>24</option></select></label>
-          <label>Default language
-            <select id="setLang"><option value="en">English</option><option value="te">తెలుగు</option></select></label>
-          <button class="btn btn-teal" type="submit">Save settings</button>
-          <p id="settingsSaved" class="muted" role="status"></p>
-        </form>
-        <div class="card narrow danger">
-          <h3>Reset all data</h3>
-          <p class="muted">Deletes flats, visits, passes, blocked numbers, settings and the admin PIN from this device. This cannot be undone.</p>
-          <button class="btn btn-danger" id="resetBtn">Reset everything</button>
+        <div class="card">
+          <h3>🔑 Change admin PIN</h3>
+          <div class="form">
+            <label>Current PIN<input id="adminPinCurrent" type="password" inputmode="numeric" maxlength="8"></label>
+            <label>New PIN<input id="adminPinChange" type="password" inputmode="numeric" maxlength="8"></label>
+          </div>
+          <button class="btn" onclick="changeAdminPin()">Change PIN</button>
+          <p id="adminPinMsg" class="msg"></p>
         </div>
       </div>
     </div>
-  </section>
+
+    <div class="card">
+      <h3>📚 History — all visits</h3>
+      <div class="filters">
+        <input id="histSearch" placeholder="Search name / flat / mobile…" oninput="renderAdmin()">
+        <select id="histStatus" onchange="renderAdmin()">
+          <option value="">All status</option><option value="waiting">Waiting</option><option value="inside">Inside</option>
+          <option value="exited">Exited</option><option value="denied">Denied</option><option value="exit-denied">Outing denied</option>
+          <option value="abandoned">Abandoned</option>
+        </select>
+        <input id="histDate" type="date" onchange="renderAdmin()">
+        <select id="histFlat" onchange="renderAdmin()"><option value="">All flats</option></select>
+      </div>
+      <div id="historyList" class="list"></div>
+    </div>
+  </div>
+</section>
 </main>
 
-<div id="hfOverlay" class="hf-overlay hidden" role="dialog" aria-modal="true" aria-label="Hands-free voice entry">
-  <div class="hf-shell">
-    <div class="hf-head">
-      <div><strong>GateBook</strong><span id="hfStageLabel">Hands-free voice entry</span></div>
-      <div class="row gap"></span>
-        <button id="hfLangBtn" class="lang-btn" type="button">తెలుగు</button>
-        <button id="hfCancelBtn" class="btn btn-danger big" type="button">✕ Cancel</button>
-      </div>
+<footer>
+  <span>GateBook · Photo capture only, no video recording · Photos auto-delete after 30 days</span>
+  <span>Demo data ee browser lone untundi</span>
+</footer>
+
+<!-- ================= HANDS-FREE OVERLAY ================= -->
+<div id="hfOverlay" class="hf hidden" role="dialog" aria-label="Hands-free gate">
+  <div class="hf-box">
+    <div class="row space">
+      <strong>🎙️ GateBook hands-free</strong>
+      <button class="btn ghost" onclick="cancelHandsFree()">✕ Cancel</button>
     </div>
-    <ol class="timeline hf-timeline" id="hfTimeline">
-      <li data-hfstep="photo"><span>1</span><em>Photo</em></li>
-      <li data-hfstep="collecting"><span>2</span><em>Speak / Details</em></li>
-      <li data-hfstep="otp"><span>3</span><em>Mobile OTP</em></li>
-      <li data-hfstep="approval"><span>4</span><em>Approval</em></li>
-      <li data-hfstep="result"><span>5</span><em>Entry Pass</em></li>
+    <ol class="steps" id="hfSteps">
+      <li data-step="photo"><span>1</span><em>Photo</em></li>
+      <li data-step="details"><span>2</span><em>Details</em></li>
+      <li data-step="otp"><span>3</span><em>Mobile OTP</em></li>
+      <li data-step="approval"><span>4</span><em>Approval</em></li>
+      <li data-step="pass"><span>5</span><em>Entry Pass</em></li>
     </ol>
-    <div class="hf-grid">
-      <div class="hf-main">
-        <div id="hfOrb" class="hf-orb" aria-hidden="true">🎙️</div>
-        <p id="hfStatus" class="hf-status" role="status">Watching for a person…</p>
-        <h2 id="hfQuestion" class="hf-question">Welcome to GateBook</h2>
-        <p id="hfHeard" class="hf-heard" aria-live="polite"></p>
-        <div id="hfDemoSms" class="demo-sms hidden" role="status"></div>
-        <div id="hfOptions" class="hf-options hidden"></div>
-        <div id="hfResult" class="hf-result hidden"></div>
-        <form id="hfTypedForm" class="hf-typed">
-          <label class="sr" for="hfTyped">Type your answer instead</label>
-          <input id="hfTyped" autocomplete="off" placeholder="Type answer here if voice does not work…">
-          <button class="btn btn-amber" type="submit">Send</button>
-          <button class="btn btn-teal" type="button" id="hfRetryBtn">🎙️ Try voice again</button>
-        </form>
-        <div class="row gap wrap-row hf-uploads">
-          <label class="btn btn-ghost file-btn">Upload photo<input id="hfPhotoUpload" type="file" accept="image/*" capture="user" hidden></label>
-          <label class="btn btn-ghost file-btn">Upload ID card<input id="hfIdUpload" type="file" accept="image/*" capture="environment" hidden></label>
-          <button id="hfDoneBtn" class="btn btn-amber big hidden" type="button">Done</button>
-        </div>
-      </div>
-      <aside class="hf-side">
-        <div class="cam-frame hf-cam">
-          <video id="hfVideo" playsinline muted></video>
-          <div id="hfCamMsg" class="sensor-idle-msg">Gate camera</div>
-        </div>
-        <div class="hf-photos">
-          <figure><img id="hfPhoto" class="hidden" alt="Visitor photo"><figcaption>Photo (captured clearly)</figcaption></figure>
-          <figure><img id="hfIdPhoto" class="hidden" alt="ID card photo"><figcaption>ID card</figcaption></figure>
-        </div>
-        <h3>Details</h3>
-        <ul id="hfChecklist" class="hf-checklist"></ul>
-        <h3>Conversation</h3>
-        <div id="hfTranscript" class="hf-transcript" aria-live="polite"></div>
-      </aside>
+    <div class="hf-media">
+      <video id="hfVideo" autoplay muted playsinline></video>
+      <img id="hfPhoto" class="hidden" alt="Captured clear photo">
+      <div id="hfOrb" class="orb"></div>
     </div>
+    <h2 id="hfQuestion">…</h2>
+    <p id="hfHeard" class="heard"></p>
+    <div id="hfDemoSms" class="demo-sms hidden"></div>
+    <div id="hfOptions" class="hf-options"></div>
+    <div class="row hf-type">
+      <input id="hfTyped" placeholder="Type answer ikkada (voice lekapothe)…" autocomplete="off">
+      <button class="btn primary" onclick="submitHfTyped()">Send</button>
+      <label class="btn ghost file-btn">Photo upload<input id="hfUpload" type="file" accept="image/*" hidden></label>
+    </div>
+    <div id="hfChecklist" class="checklist"></div>
+    <div id="hfResult" class="hidden center"></div>
+    <div class="row center-row">
+      <button id="hfResidentBtn" class="btn ghost hidden" onclick="hfOpenResident()">Resident approval open chey (same-device demo)</button>
+      <button id="hfDoneBtn" class="btn primary big hidden" onclick="closeHandsFree()">Done</button>
+    </div>
+    <details class="transcript"><summary>Conversation transcript</summary><div id="hfTranscript"></div></details>
   </div>
 </div>
-<div id="visitModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Visitor record">
-  <div class="modal-card">
-    <button class="modal-close" id="visitModalClose" aria-label="Close">✕</button>
-    <div id="visitModalBody"></div>
-  </div>
-</div>
-<div id="toast" class="toast hidden" role="status"></div>
-<footer class="footer"><span>GateBook — Smart Apartment Gate</span><span data-i18n="footerNote">Photos auto-delete after 30 days. No video recording.</span></footer>
+
+<div id="toast" class="toast hidden"></div>
 <script src="app.js"></script>
 </body>
 </html>
