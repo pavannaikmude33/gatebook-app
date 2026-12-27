@@ -91,7 +91,7 @@
     <div class="pass-strip card">
       <div>
         <strong data-i18n="havePass">Have a guest pass code?</strong>
-        <p data-i18n="havePassSub">Enter the 6-digit code the flat owner sent you. No waiting for approval.</p>
+        <p data-i18n="havePassSub">Enter the 6-digit code the flat owner sent you. This is owner pre-approval, so no waiting at the gate.</p>
       </div>
       <form id="guestPassForm" class="inline-form">
         <label class="sr" for="guestPassCode">Guest pass code</label>
@@ -106,9 +106,9 @@
   <section id="view-entry" class="view">
     <button class="back-btn" data-nav="gate">← <span data-i18n="back">Back</span></button>
     <ol class="timeline" id="timeline">
-      <li data-step="speak" class="on"><span>1</span><em data-i18n="stSpeak">Speak</em></li>
-      <li data-step="otp"><span>2</span><em data-i18n="stOtp">OTP</em></li>
-      <li data-step="photo"><span>3</span><em data-i18n="stPhoto">Photo</em></li>
+      <li data-step="photo" class="on"><span>1</span><em data-i18n="stPhoto">Photo</em></li>
+      <li data-step="speak"><span>2</span><em data-i18n="stSpeak">Speak</em></li>
+      <li data-step="otp"><span>3</span><em data-i18n="stOtp">OTP</em></li>
       <li data-step="approval"><span>4</span><em data-i18n="stApproval">Approval</em></li>
       <li data-step="pass"><span>5</span><em data-i18n="stPass">Pass</em></li>
     </ol>
@@ -205,9 +205,12 @@
           </div>
         </div>
       </div>
+      <p id="captureFirstStatus" class="muted" role="status"></p>
       <p id="photoError" class="error" role="alert"></p>
-      <div class="row between">
+      <div class="row between wrap-row">
         <button class="btn btn-ghost" id="backToSpeak">← <span data-i18n="back">Back</span></button>
+        <button class="btn btn-ghost hidden" id="photoFallbackBtn" type="button">Camera not working — continue without photo</button>
+        <button class="btn btn-amber big hidden" id="photoContinueBtn" type="button">Photo captured ✓ — continue to details →</button>
         <button class="btn btn-amber big" id="submitEntryBtn"><span data-i18n="requestEntry">Request entry</span> →</button>
       </div>
     </div>
@@ -301,10 +304,14 @@
         <div id="approvalList"></div>
       </div>
       <div class="card">
+        <h3>🏠 Currently inside your flat</h3>
+        <div id="residentInside"></div>
+      </div>
+      <div class="card">
         <h3>🔔 My permission preferences</h3>
         <form id="residentPrefsForm" class="stack">
           <label class="check"><input type="checkbox" id="prefDnd"> Do not disturb — auto-deny all visitors (guest passes still work)</label>
-          <label class="check"><input type="checkbox" id="prefAutoDelivery"> Auto-approve Delivery entries for my flat</label>
+          <p class="muted">🔒 Flat-owner approval is mandatory for every visitor, delivery, cab and service entry — it cannot be switched off. Only a guest pass you create counts as your pre-approval.</p>
           <div class="row gap"><button class="btn btn-teal" type="submit">Save preferences</button>
           <span id="prefsSaved" class="muted" role="status"></span></div>
         </form>
@@ -365,6 +372,7 @@
       <div id="atab-dash" class="atab">
         <div class="stats" id="adminStats"></div>
         <div class="card"><h3>⏳ Waiting approvals (all flats)</h3><div id="adminWaiting"></div></div>
+        <div class="card"><h3>🏠 Inside now (longest first)</h3><div id="adminInside"></div></div>
         <div class="card"><h3>⚠️ Overstay warnings</h3><div id="adminOverstay"></div></div>
       </div>
 
@@ -432,15 +440,15 @@
       <div id="atab-settings" class="atab hidden">
         <form id="settingsForm" class="card stack narrow">
           <h3>Gate settings</h3>
-          <label class="check"><input type="checkbox" id="setApproval"> Host approval required before entry</label>
+          <label class="check"><input type="checkbox" id="setApproval" checked disabled> 🔒 Flat-owner approval is mandatory for every non-resident entry (visitor, delivery, cab, service) — always on, cannot be switched off. Flat owners entering their own flat verify by PIN/OTP instead.</label>
+          <label class="check"><input type="checkbox" id="setAdminCanApprove"> Admin can approve if flat owner is unavailable (recorded as approver = admin; default off — only the flat owner approves)</label>
           <label class="check"><input type="checkbox" id="setIdVisitor"> ID card photo required — Visitor &amp; Service Staff</label>
           <label class="check"><input type="checkbox" id="setIdDelivery"> ID card photo required — Delivery &amp; Cab</label>
           <label class="check"><input type="checkbox" id="setAudio"> Voice note recording</label>
           <label class="check"><input type="checkbox" id="setOtp"> OTP verification required for visitors (demo SMS inbox until an SMS provider is connected)</label>
           <label>Flat-owner permission timeout (seconds)
             <select id="setApprovalTimeout"><option value="60">60</option><option value="120">120</option><option value="300">300</option></select></label>
-          <label>If owner does not respond in time
-            <select id="setTimeoutAction"><option value="deny">Auto-deny (visitor contacts owner)</option><option value="allow">Auto-allow entry</option></select></label>
+          <p class="muted">🔒 If the flat owner does not respond in time, entry is <strong>declined</strong> ("Declined. Your permission is rejected.") — there is no auto-allow.</p>
           <hr>
           <h4 style="margin:.2rem 0">📹 Gate sensor &amp; video recording</h4>
           <label class="check"><input type="checkbox" id="setSensor"> Sensor-triggered recording enabled (record only when a person is detected)</label>

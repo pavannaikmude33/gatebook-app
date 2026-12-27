@@ -97,7 +97,7 @@ function seedDB() {
     ],
     visits: [], passes: [], blocked: [], clips: [],
     settings: { approval: true, idVisitor: true, idDelivery: false, audio: true, overstay: 8, lang: "en",
-      otpRequired: true, approvalTimeout: 120, timeoutAction: "deny",
+      otpRequired: true, approvalTimeout: 120, timeoutAction: "deny", adminCanApprove: false,
       sensor: true, sensitivity: "medium", stopSeconds: 10, maxClip: 120,
       recordMode: "always", clipRetention: 30,
       autoVoice: true, handsFreeEnabled: false, hfTimeout: 8, greetingText: "" }
@@ -116,8 +116,11 @@ function loadDB() {
   // normalize older saves
   const defaults = seedDB();
   db.settings = { ...defaults.settings, ...(db.settings || {}) };
+  // Mandatory flat-owner approval: these can never be switched off.
+  db.settings.approval = true;
+  db.settings.timeoutAction = "deny";
   db.clips = db.clips || [];
-  db.flats.forEach((f) => { f.prefs = { dnd: false, autoDelivery: false, ...(f.prefs || {}) }; });
+  db.flats.forEach((f) => { f.prefs = { dnd: false, ...(f.prefs || {}) }; f.prefs.autoDelivery = false; });
   // privacy: strip ID photos / audio older than 30 days
   const cutoff = Date.now() - 30 * DAY;
   db.visits.forEach((v) => { if (v.createdAt < cutoff) { v.idPhoto = ""; v.audio = ""; } });
@@ -139,6 +142,67 @@ function duration(ms) {
   const m = Math.floor(ms / 60000), h = Math.floor(m / 60);
   return h ? `${h}h ${m % 60}m` : `${m}m`;
 }
+/* APPROVAL-LOGIC-START (pure, unit-testable) */
+function fmtHMS(ms) {
+  const total = Math.max(0, Math.floor((ms || 0) / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
+  return [h, m, sec].map((n) => String(n).padStart(2, "0")).join(":");
+}
+function humanDuration(ms, language = "en") {
+  const totalMin = Math.max(0, Math.round((ms || 0) / 60000));
+  const h = Math.floor(totalMin / 60), m = totalMin % 60;
+  if (language === "te") return h ? `${h} గంటలు ${m} నిమిషాలు` : `${m} నిమిషాలు`;
+  return h ? `${h} hour${h === 1 ? "" : "s"} ${m} minute${m === 1 ? "" : "s"}`
+           : `${m} minute${m === 1 ? "" : "s"}`;
+}
+function insideDurationMs(v, now = Date.now()) {
+  if (!v || !v.entryAt) return 0;
+  return Math.max(0, (v.exitAt || now) - v.entryAt);
+}
+function durationMinutes(ms) { return Math.round((ms || 0) / 60000); }
+// Mandatory approval gate. Non-residents can NEVER be granted without
+// flat-owner approval (or an owner-created guest pass = pre-approval).
+function approvalDecision(o = {}) {
+  const category = o.category || "visitor";
+  if (o.blocked) return { status: "denied", needsApproval: false, approver: "", denyReason: "blocked", preApproved: false };
+  if (category === "flat-owner" || o.mode === "Resident")
+    return { status: "inside", needsApproval: false, approver: "flat-owner-self", denyReason: "", preApproved: false };
+  if (o.guestPass)
+    return { status: "inside", needsApproval: false, approver: "guest-pass", denyReason: "", preApproved: true };
+  if (o.dnd) return { status: "denied", needsApproval: false, approver: "", denyReason: "owner-dnd", preApproved: false };
+  return { status: "waiting", needsApproval: true, approver: "", denyReason: "", preApproved: false };
+}
+function announcementFor(status, language = "en", denyReason = "") {
+  const te = language === "te";
+  if (status === "inside" || status === "granted") return {
+    headline: te ? "అంగీకరించబడింది. లోపలికి వెళ్ళండి." : "Accepted. Please go inside.",
+    spoken: te ? "అంగీకరించబడింది. లోపలికి వెళ్ళండి." : "Accepted. Please go inside.",
+    sub: te ? "ఫ్లాట్ యజమాని అనుమతి ఇచ్చారు." : "The flat owner has given permission." };
+  if (status === "waiting") return {
+    headline: te ? "దయచేసి వేచి ఉండండి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను." : "Please wait. Asking flat owner permission.",
+    spoken: te ? "దయచేసి వేచి ఉండండి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను." : "Please wait. Asking flat owner permission.",
+    sub: "" };
+  const subs = {
+    "owner-timeout": te ? "ఫ్లాట్ యజమాని స్పందించలేదు. దయచేసి యజమానిని ఫోన్ చేయండి." : "The flat owner did not respond. Please call the owner.",
+    "owner-dnd": te ? "ఫ్లాట్ యజమాని ఇప్పుడు సందర్శకులను అనుమతించడం లేదు." : "The flat owner is not accepting visitors right now.",
+    "blocked": te ? "ఈ ఫోన్ నంబర్ బ్లాక్ చేయబడింది." : "This phone number is blocked.",
+    "owner-denied": te ? "ఫ్లాట్ యజమాని అనుమతి ఇవ్వలేదు." : "The flat owner did not give permission."
+  };
+  return {
+    headline: te ? "తిరస్కరించబడింది. మీ అనుమతి నిరాకరించబడింది." : "Declined. Your permission is rejected.",
+    spoken: te ? "తిరస్కరించబడింది. మీ అనుమతి నిరాకరించబడింది." : "Declined. Your permission is rejected.",
+    sub: subs[denyReason] || subs["owner-denied"] };
+}
+// Capture-first flow order: details may only be asked after photo capture
+// (or after the manual/upload fallback is resolved).
+function nextCaptureAction(o = {}) {
+  if (o.captured || o.fallbackResolved) return "ask-details";
+  if (!o.personPresent && o.attempts > 0) return "abandoned";
+  if ((o.attempts || 0) >= 3) return "fallback";
+  return "capture";
+}
+function canAskDetails(o = {}) { return nextCaptureAction(o) === "ask-details"; }
+/* APPROVAL-LOGIC-END */
 function todayStart() { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); }
 async function hashPin(pin, salt = "gatebook") {
   const text = salt + ":" + pin;
@@ -219,6 +283,19 @@ function refreshLive() {
   if (currentView === "admin" && adminLoggedIn) renderAdminHome();
 }
 setInterval(refreshLive, 15000);
+// Inside-time ticker: durations are always computed from saved entryAt
+// timestamps (survive reload), ticking every second on screen.
+setInterval(() => {
+  const now = Date.now();
+  $$("[data-inside-since]").forEach((el) => {
+    const since = Number(el.dataset.insideSince);
+    if (since) el.textContent = fmtHMS(now - since);
+  });
+  $$("[data-overstay-since]").forEach((el) => {
+    const since = Number(el.dataset.overstaySince);
+    if (since && now - since > db.settings.overstay * 3600000) el.classList.add("over");
+  });
+}, 1000);
 
 /* ---------- one-sentence parsing ---------- */
 const REASON_RULES = [
@@ -334,9 +411,10 @@ $("#otpForm").addEventListener("submit", (e) => {
   entry.otpVerified = true;
   entry.otpPhone = visitorOtp.phone;
   toast(lang === "te" ? "OTP ధృవీకరించబడింది ✓" : "Phone verified with OTP ✓");
+  entry.detailsDone = true;
   entryStep("Photo");
   preparePhotoStep();
-  speak(lang === "te" ? "కెమెరా వైపు చూడండి, ఫోటో తీయండి." : "Phone verified. Look at the camera and take your photo.");
+  speak(lang === "te" ? "OTP సరైనది. ID కార్డు ఫోటో ఉంటే తీయండి, తర్వాత ఎంట్రీ అడగండి." : "Phone verified. Add ID photo if asked, then request entry.");
 });
 
 /* ---------- entry flow state ---------- */
@@ -358,7 +436,7 @@ function idRequiredFor(mode) {
   return (mode === "Visitor" || mode === "Service") ? db.settings.idVisitor : db.settings.idDelivery;
 }
 function setTimeline(step) {
-  const order = ["speak", "otp", "photo", "approval", "pass"];
+  const order = ["photo", "speak", "otp", "approval", "pass"]; // capture first, then details
   $$("#timeline li").forEach((li) => {
     const i = order.indexOf(li.dataset.step), cur = order.indexOf(step);
     li.classList.toggle("on", i === cur);
@@ -369,17 +447,40 @@ function entryStep(name) {
   ["Speak", "Otp", "Photo", "Wait", "Result"].forEach((n) => $("#entryStep" + n).classList.toggle("hidden", n !== name));
   setTimeline({ Speak: "speak", Otp: "otp", Photo: "photo", Wait: "approval", Result: "pass" }[name]);
 }
+function saveManualDraft(status = "incomplete") {
+  if (!entry || !entry.draftVisitId) return;
+  const draft = {
+    id: entry.draftVisitId, code: entry.draftCode, mode: entry.mode,
+    category: entry.category || categoryForMode(entry.mode), direction: entry.direction || "in",
+    name: $("#fName")?.value.trim() || "Gate visitor", flat: $("#fFlat")?.value || (entry.guestPass?.flat || ""),
+    phone: $("#fPhone")?.value || "", vehicle: $("#fVehicle")?.value.trim().toUpperCase() || "",
+    reason: $("#fReason")?.value.trim() || "",
+    photo: entry.photo || "", photoCapturedAt: entry.photoCapturedAt || null,
+    idPhoto: entry.idPhoto || "", audio: entry.audio || "",
+    status, denyReason: status === "abandoned" ? (entry.abandonReason || "person-left") : "",
+    guestPass: !!entry.guestPass, otpVerified: !!entry.otpVerified, handsFree: false,
+    transcript: [], clipIds: entry.clipId ? [entry.clipId] : [],
+    approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: null, exitAt: null
+  };
+  db.visits = [draft, ...db.visits.filter((v) => v.id !== draft.id)];
+  saveDB();
+}
 function startEntry(mode, guestPass = null) {
-  entry = { mode, photo: "", idPhoto: "", audio: "", guestPass, otpVerified: false, clipId: null };
+  entry = { mode, photo: "", idPhoto: "", audio: "", guestPass, otpVerified: false, clipId: null,
+    detailsDone: false, photoFallback: false, photoCapturedAt: null,
+    draftVisitId: uid(), draftCode: genPassCode(), draftCreatedAt: Date.now() };
   $("#entryModeTitle").textContent = t("m" + mode) || mode;
   $("#sentenceInput").value = ""; $("#micStatus").textContent = "";
   ["fName", "fPhone", "fVehicle", "fReason"].forEach((id) => $("#" + id).value = "");
   $("#detailsError").textContent = ""; $("#photoError").textContent = "";
   if (guestPass) $("#fFlat").value = guestPass.flat;
-  entryStep("Speak");
+  // CAPTURE FIRST: photo is taken before any detail question is asked.
+  entryStep("Photo");
   show("entry");
-  speak(lang === "te" ? "మీ పేరు, ఫ్లాట్ నంబర్, ఫోన్ నంబర్, ఎందుకు వచ్చారో ఒక వాక్యంలో చెప్పండి."
-                      : "Please say your name, flat number, phone number and why you came, in one sentence.");
+  preparePhotoStep();
+  speak(lang === "te" ? "దయచేసి కెమెరా వైపు చూడండి. ముందు మీ ఫోటో తీస్తాను, తర్వాత వివరాలు అడుగుతాను."
+                      : "Please look at the camera. I will capture your photo first, then ask your details.");
+  manualAutoCapture();
 }
 $$(".tile[data-mode]").forEach((tile) => tile.addEventListener("click", () => startEntry(tile.dataset.mode)));
 $("#exitTile").addEventListener("click", () => { $("#exitResult").innerHTML = ""; show("exit"); });
@@ -448,34 +549,88 @@ $("#detailsForm").addEventListener("submit", (e) => {
     setTimeout(() => $("#otpInput").focus(), 150);
   } else {
     entry.otpVerified = false; // OTP step skipped (off in settings, or resident mode)
+    entry.detailsDone = true;
     entryStep("Photo");
     preparePhotoStep();
-    speak(lang === "te" ? "కెమెరా వైపు చూడండి, ఫోటో తీయండి." : "Look at the camera and take your photo.");
   }
 });
 $("#backToSpeak").addEventListener("click", () => entryStep(db.settings.otpRequired && entry && entry.mode !== "Resident" ? "Otp" : "Speak"));
 
 /* ---------- camera ---------- */
-function preparePhotoStep() {
-  $("#facePreview").classList.add("hidden");
-  $("#camVideo").classList.remove("hidden");
-  $("#retakeBtn").classList.add("hidden");
-  $("#idPreview").classList.add("hidden");
-  $("#idGuide").classList.add("hidden");
-  $("#audioPreview").classList.add("hidden");
-  $("#audioStatus").textContent = "";
-  $("#idCardBox").classList.toggle("hidden", !idRequiredFor(entry.mode));
-  $("#audioBox").classList.toggle("hidden", !db.settings.audio);
-  camTarget = "face";
-  if (!entry.photo && typeof sensor !== "undefined" && sensor.lastPhoto &&
-      (sensor.recording || Date.now() - sensor.startedAt < 120000)) {
-    entry.photo = sensor.lastPhoto;
-    $("#facePreview").src = entry.photo;
-    $("#facePreview").classList.remove("hidden");
-    $("#camVideo").classList.add("hidden");
-    $("#retakeBtn").classList.remove("hidden");
-    $("#camStatus").textContent = "Photo auto-captured by the gate sensor. Retake if it is not clear.";
+function updateCaptureFirstUI() {
+  const ready = canAskDetails({ captured: !!entry?.photo, fallbackResolved: !!entry?.photoFallback, attempts: entry?.captureAttempts || 0, personPresent: true });
+  $("#photoContinueBtn").classList.toggle("hidden", !(!entry.detailsDone && ready));
+  $("#submitEntryBtn").classList.toggle("hidden", !entry.detailsDone);
+  $("#backToSpeak").classList.toggle("hidden", !entry.detailsDone);
+  $("#idCardBox").classList.toggle("hidden", !entry.detailsDone || !idRequiredFor(entry.mode));
+  $("#audioBox").classList.toggle("hidden", !entry.detailsDone || !db.settings.audio);
+  if (entry.photo) $("#captureFirstStatus").textContent =
+    (lang === "te" ? "✅ ఫోటో తీశాను. ఇప్పుడు మీ వివరాలు అడుగుతాను." : "✅ Photo captured. Now I will ask your details.");
+}
+function frameVariance(videoEl) {
+  try {
+    const c = document.createElement("canvas"); c.width = 48; c.height = 36;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(videoEl, 0, 0, 48, 36);
+    const d = ctx.getImageData(0, 0, 48, 36).data;
+    let sum = 0; const vals = [];
+    for (let i = 0; i < d.length; i += 4) { const g = (d[i] + d[i+1] + d[i+2]) / 3; vals.push(g); sum += g; }
+    const mean = sum / vals.length;
+    return Math.sqrt(vals.reduce((a, g) => a + (g - mean) ** 2, 0) / vals.length);
+  } catch { return 0; }
+}
+async function manualAutoCapture() {
+  if (!entry || entry.photo || entry.detailsDone) { updateCaptureFirstUI(); return; }
+  entry.captureAttempts = 0;
+  // Sensor may already have captured the person on arrival.
+  if (typeof sensor !== "undefined" && sensor.lastPhoto && Date.now() - (sensor.startedAt || 0) < 120000) {
+    entry.photo = sensor.lastPhoto; entry.photoCapturedAt = Date.now();
+    entry.clipId = sensor.clipId || entry.clipId;
+    $("#facePreview").src = entry.photo; $("#facePreview").classList.remove("hidden");
+    $("#camVideo").classList.add("hidden"); $("#retakeBtn").classList.remove("hidden");
+    saveManualDraft(); updateCaptureFirstUI();
+    speak(lang === "te" ? "ఫోటో తీశాను. ఇప్పుడు మీ వివరాలు చెప్పండి." : "Photo captured. Now please tell me your details.");
+    return;
   }
+  const ok = await startCamera($("#camVideo"), $("#camStatus"));
+  $("#captureBtn").disabled = !ok; $("#captureIdBtn").disabled = !ok;
+  if (!ok) { $("#photoFallbackBtn").classList.remove("hidden"); return; }
+  while (entry && !entry.photo && !entry.detailsDone && entry.captureAttempts < 3) {
+    entry.captureAttempts++;
+    // wait for a stable, non-blank frame (best frame up to ~2s)
+    let best = 0;
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!entry || entry.photo) return;
+      best = Math.max(best, frameVariance($("#camVideo")));
+      if (best > 18) break;
+    }
+    if (best > 12 && $("#camVideo").videoWidth) {
+      entry.photo = captureFrame($("#camVideo"));
+      entry.photoCapturedAt = Date.now();
+      $("#facePreview").src = entry.photo; $("#facePreview").classList.remove("hidden");
+      $("#camVideo").classList.add("hidden"); $("#retakeBtn").classList.remove("hidden");
+      saveManualDraft(); updateCaptureFirstUI();
+      speak(lang === "te" ? "ఫోటో తీశాను. ఇప్పుడు మీ వివరాలు చెప్పండి." : "Photo captured. Now please tell me your details.");
+      return;
+    }
+    $("#captureFirstStatus").textContent = lang === "te" ? "దయచేసి కెమెరా వైపు చూడండి…" : "Please look at the camera…";
+    speak(lang === "te" ? "దయచేసి కెమెరా వైపు చూడండి." : "Please look at the camera.");
+  }
+  if (entry && !entry.photo) {
+    $("#captureFirstStatus").textContent = "Could not auto-capture a clear photo. Take it manually, upload one, or continue without photo.";
+    $("#photoFallbackBtn").classList.remove("hidden");
+  }
+}
+function preparePhotoStep() {
+  if (!entry.photo) { $("#facePreview").classList.add("hidden"); $("#camVideo").classList.remove("hidden"); $("#retakeBtn").classList.add("hidden"); }
+  else { $("#facePreview").src = entry.photo; $("#facePreview").classList.remove("hidden"); $("#camVideo").classList.add("hidden"); $("#retakeBtn").classList.remove("hidden"); }
+  if (!entry.idPhoto) $("#idPreview").classList.add("hidden");
+  $("#idGuide").classList.add("hidden");
+  if (!entry.audio) $("#audioPreview").classList.add("hidden");
+  $("#audioStatus").textContent = "";
+  camTarget = "face";
+  updateCaptureFirstUI();
 }
 async function startCamera(videoEl, statusEl) {
   stopCamera();
@@ -517,6 +672,18 @@ function fileToDataUrl(file, maxW = 480) {
     img.src = URL.createObjectURL(file);
   });
 }
+$("#photoContinueBtn").addEventListener("click", () => {
+  if (!canAskDetails({ captured: !!entry.photo, fallbackResolved: !!entry.photoFallback, attempts: entry.captureAttempts || 0, personPresent: true })) return;
+  stopCamera();
+  entryStep("Speak");
+  speak(lang === "te" ? "ఇప్పుడు మీ పేరు, ఫ్లాట్ నంబర్, ఫోన్ నంబర్, ఎందుకు వచ్చారో చెప్పండి."
+                      : "Now please say your name, flat number, phone number and why you came.");
+});
+$("#photoFallbackBtn").addEventListener("click", () => {
+  entry.photoFallback = true; entry.captureAttempts = 3;
+  saveManualDraft(); updateCaptureFirstUI();
+  $("#photoContinueBtn").click();
+});
 $("#startCamBtn").addEventListener("click", async () => {
   const ok = await startCamera($("#camVideo"), $("#camStatus"));
   $("#captureBtn").disabled = !ok;
@@ -531,6 +698,7 @@ $("#captureBtn").addEventListener("click", () => {
     if (n > 0) { cd.textContent = n; return; }
     clearInterval(iv); cd.classList.add("hidden");
     entry.photo = captureFrame($("#camVideo"));
+    entry.photoCapturedAt = Date.now(); saveManualDraft(); updateCaptureFirstUI();
     $("#facePreview").src = entry.photo;
     $("#facePreview").classList.remove("hidden");
     $("#camVideo").classList.add("hidden");
@@ -548,6 +716,7 @@ $("#retakeBtn").addEventListener("click", () => {
 $("#faceUpload").addEventListener("change", async (e) => {
   if (!e.target.files[0]) return;
   entry.photo = await fileToDataUrl(e.target.files[0]);
+  entry.photoCapturedAt = Date.now(); saveManualDraft(); updateCaptureFirstUI();
   $("#facePreview").src = entry.photo;
   $("#facePreview").classList.remove("hidden");
   $("#camVideo").classList.add("hidden");
@@ -626,7 +795,7 @@ $("#recordBtn").addEventListener("click", async () => {
 
 /* ---------- submit entry ---------- */
 $("#submitEntryBtn").addEventListener("click", () => {
-  if (!entry.photo) { $("#photoError").textContent = lang === "te" ? "ముందు మీ ఫోటో తీయండి." : "Please take your photo first."; return; }
+  if (!entry.photo && !entry.photoFallback) { $("#photoError").textContent = lang === "te" ? "ముందు మీ ఫోటో తీయండి." : "Please take your photo first."; return; }
   if (idRequiredFor(entry.mode) && !entry.idPhoto) {
     $("#photoError").textContent = lang === "te" ? "ఈ ఎంట్రీకి ID కార్డు ఫోటో కావాలి." : "An ID card photo is required for this entry.";
     return;
@@ -636,18 +805,25 @@ $("#submitEntryBtn").addEventListener("click", () => {
   const phone = $("#fPhone").value;
   const blocked = db.blocked.some((b) => b.phone === phone);
   const flatObj = db.flats.find((f) => f.flat === $("#fFlat").value);
-  const prefs = flatObj?.prefs || { dnd: false, autoDelivery: false };
-  const dndDenied = prefs.dnd && !entry.guestPass && entry.mode !== "Resident";
-  const autoApproved = entry.guestPass || entry.mode === "Resident" || !db.settings.approval ||
-    (prefs.autoDelivery && entry.mode === "Delivery");
-  const needsApproval = !autoApproved && !dndDenied;
+  const prefs = flatObj?.prefs || { dnd: false };
+  // Mandatory flat-owner approval for every non-resident. No bypasses:
+  // approval setting, delivery auto-approve and timeout auto-allow are gone.
+  // Only an owner-created guest pass (pre-approval) or the flat owner
+  // entering their own flat (PIN/OTP) can enter without waiting.
+  const decision = approvalDecision({
+    category: entry.category || categoryForMode(entry.mode), mode: entry.mode,
+    guestPass: !!entry.guestPass, blocked, dnd: !!prefs.dnd });
+  const needsApproval = decision.needsApproval;
   const visit = {
     id: entry.draftVisitId || uid(), code: genPassCode(), mode: entry.mode,
     name: $("#fName").value.trim(), flat: $("#fFlat").value, phone,
     vehicle: $("#fVehicle").value.trim().toUpperCase(), reason: $("#fReason").value.trim(),
     photo: entry.photo, idPhoto: entry.idPhoto, audio: entry.audio,
-    status: blocked || dndDenied ? "denied" : needsApproval ? "waiting" : "inside",
-    denyReason: blocked ? "blocked" : dndDenied ? "owner-dnd" : "",
+    status: decision.status,
+    denyReason: decision.denyReason,
+    approver: decision.approver, approvedAt: decision.status === "inside" ? Date.now() : null,
+    approvalType: decision.preApproved ? "owner-pre-approved-guest-pass" : decision.approver === "flat-owner-self" ? "flat-owner-self" : "",
+    photoCapturedAt: entry.photoCapturedAt || null,
     guestPass: !!entry.guestPass,
     otpVerified: !!entry.otpVerified,
     handsFree: !!entry.handsFree,
@@ -656,10 +832,10 @@ $("#submitEntryBtn").addEventListener("click", () => {
     transcript: entry.transcript || [],
     clipIds: entry.clipId ? [entry.clipId] : [],
     approvalDeadline: needsApproval ? Date.now() + db.settings.approvalTimeout * 1000 : null,
-    createdAt: Date.now(), entryAt: blocked || dndDenied || needsApproval ? null : Date.now(), exitAt: null
+    createdAt: Date.now(), entryAt: decision.status === "inside" ? Date.now() : null, exitAt: null
   };
   if (typeof sensor !== "undefined" && sensor.recording) sensor.pendingVisitId = visit.id;
-  if (entry.guestPass && !blocked && !dndDenied) {
+  if (entry.guestPass && decision.status === "inside") {
     const pass = db.passes.find((p) => p.id === entry.guestPass.id);
     if (pass) pass.used = true;
   }
@@ -675,7 +851,7 @@ $("#submitEntryBtn").addEventListener("click", () => {
       ${visit.otpVerified ? '<span class="badge inside">📱 OTP verified</span>' : ""}</h4>
       <p>Flat ${esc(visit.flat)} · ${esc(visit.reason)} · 📞 ${esc(visit.phone)}</p>
       <p>Arrived ${fmtTime(visit.createdAt)}</p></div></div>`;
-    if (!globalThis.__gatebookHandsFreeActive) speak(lang === "te" ? "ఫ్లాట్ యజమాని అనుమతి కోసం వేచి ఉండండి." : "Please wait for the flat owner to give permission.");
+    if (!globalThis.__gatebookHandsFreeActive) speak(announcementFor("waiting", lang).spoken);
     clearInterval(waitTimer);
     const waitTick = () => {
       reloadDB();
@@ -687,11 +863,8 @@ $("#submitEntryBtn").addEventListener("click", () => {
         `⏳ Owner response time left: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
       if (left <= 0) {
         clearInterval(waitTimer);
-        if (db.settings.timeoutAction === "allow") {
-          v.status = "inside"; v.entryAt = Date.now(); v.autoApproved = "timeout";
-        } else {
-          v.status = "denied"; v.denyReason = "owner-timeout";
-        }
+        // Timeout always declines — no auto-allow, ever.
+        v.status = "denied"; v.denyReason = "owner-timeout"; v.approver = "";
         saveDB(); updateInsideCount(); showResult(v);
       }
     };
@@ -703,25 +876,26 @@ $("#submitEntryBtn").addEventListener("click", () => {
 function showResult(visit) {
   entryStep("Result");
   const box = $("#entryStepResult");
+  const ann = announcementFor(visit.status, lang, visit.denyReason);
   if (visit.status === "denied") {
     box.innerHTML = `<div class="card result-card denied">
       <div class="result-emoji">⛔</div>
-      <h2>${lang === "te" ? "ప్రవేశం నిరాకరించబడింది" : "Access denied"}</h2>
+      <h2>${ann.headline}</h2>
+      ${visit.photo ? `<img class="pass-photo" src="${visit.photo}" alt="Visitor photo">` : ""}
       <p class="muted">${esc(visit.name)} · Flat ${esc(visit.flat)}</p>
-      <p>${visit.denyReason === "owner-timeout"
-        ? (lang === "te" ? "ఫ్లాట్ యజమాని స్పందించలేదు. దయచేసి యజమానిని ఫోన్ చేసి మళ్ళీ ప్రయత్నించండి." : "The flat owner did not respond in time. Please call the owner and try again.")
-        : visit.denyReason === "owner-dnd"
-        ? (lang === "te" ? "ఫ్లాట్ యజమాని ఇప్పుడు సందర్శకులను అనుమతించడం లేదు." : "The flat owner is not accepting visitors right now (Do Not Disturb).")
-        : (lang === "te" ? "దయచేసి సెక్యూరిటీని సంప్రదించండి." : "Please speak to security at the gate.")}</p>
+      <p>${ann.sub}</p>
       <button class="btn btn-teal big" data-nav="gate">${t("back")}</button></div>`;
-    if (!globalThis.__gatebookHandsFreeActive) speak(lang === "te" ? "ప్రవేశం నిరాకరించబడింది." : "Access denied.");
+    if (!globalThis.__gatebookHandsFreeActive) speak(ann.spoken);
     return;
   }
   box.innerHTML = `<div class="card result-card granted">
     <div class="result-emoji">✅</div>
-    <h2>${lang === "te" ? "ప్రవేశం అనుమతించబడింది" : "Access granted"}</h2>
+    <h2>${ann.headline}</h2>
     ${visit.photo ? `<img class="pass-photo" src="${visit.photo}" alt="Visitor photo">` : ""}
     <p><strong>${esc(visit.name)}</strong> · Flat ${esc(visit.flat)} · ${esc(visit.mode)}</p>
+    <p class="muted">${visit.guestPass
+      ? (lang === "te" ? "ఫ్లాట్ యజమాని గెస్ట్ పాస్‌తో ముందే అనుమతి ఇచ్చారు." : "Owner pre-approved via guest pass.")
+      : ann.sub}</p>
     <p class="muted">${lang === "te" ? "బయటకు వెళ్ళేటప్పుడు ఈ QR పాస్ చూపించండి" : "Show this QR pass when you leave"}</p>
     <div class="qr-box" id="qrBox"></div>
     <div class="pass-code">${esc(visit.code)}</div>
@@ -730,9 +904,7 @@ function showResult(visit) {
   const payload = JSON.stringify({ app: "gatebook", code: visit.code, name: visit.name, flat: visit.flat, at: visit.entryAt });
   if (window.QRCode) new QRCode($("#qrBox"), { text: payload, width: 190, height: 190, correctLevel: QRCode.CorrectLevel.M });
   else $("#qrBox").innerHTML = `<div style="padding:1.4rem;font-weight:800">${esc(visit.code)}</div>`;
-  if (!globalThis.__gatebookHandsFreeActive)
-    speak(lang === "te" ? "ప్రవేశం అనుమతించబడింది. బయటకు వెళ్ళేటప్పుడు QR పాస్ చూపించండి."
-                        : "Access granted. Show your QR pass when you leave.");
+  if (!globalThis.__gatebookHandsFreeActive) speak(ann.spoken);
   updateInsideCount();
 }
 
@@ -1171,9 +1343,13 @@ function doExit(raw) {
   $("#exitResult").innerHTML = `<div class="card result-card granted" style="margin:1rem 0">
     <div class="result-emoji">👋</div>
     <h3>${lang === "te" ? "ధన్యవాదాలు" : "Thank you"}, ${esc(visit.name)}!</h3>
-    <p>Flat ${esc(visit.flat)} · ${lang === "te" ? "లోపల ఉన్న సమయం" : "Time inside"}: <strong>${duration(visit.exitAt - visit.entryAt)}</strong></p>
+    <p>Flat ${esc(visit.flat)}</p>
+    <p>${lang === "te" ? "లోపలికి" : "Entered"}: ${fmtTime(visit.entryAt)} · ${lang === "te" ? "బయటకు" : "Exited"}: ${fmtTime(visit.exitAt)}</p>
+    <p>${lang === "te" ? "లోపల ఉన్న సమయం" : "Time inside"}: <strong>${fmtHMS(insideDurationMs(visit))}</strong> (${humanDuration(insideDurationMs(visit), lang)})</p>
     <button class="btn btn-teal" data-nav="gate">${t("back")}</button></div>`;
-  speak(lang === "te" ? "ధన్యవాదాలు, మళ్ళీ రండి." : "Thank you, visit again.");
+  speak(lang === "te"
+    ? `ధన్యవాదాలు. మీరు లోపల ${humanDuration(insideDurationMs(visit), "te")} ఉన్నారు.`
+    : `Thank you. You were inside for ${humanDuration(insideDurationMs(visit), "en")}.`);
 }
 $("#exitForm").addEventListener("submit", (e) => { e.preventDefault(); doExit($("#exitCode").value); $("#exitCode").value = ""; });
 
@@ -1218,7 +1394,7 @@ $("#startScanBtn").addEventListener("click", async () => {
 /* ---------- inside now ---------- */
 function statusBadge(v) {
   const over = v.status === "inside" && Date.now() - v.entryAt > db.settings.overstay * 3600000;
-  if (over) return `<span class="badge over">⚠ Overstay ${duration(Date.now() - v.entryAt)}</span>`;
+  if (over) return `<span class="badge over">⚠ Overstay <span data-inside-since="${v.entryAt}">${fmtHMS(Date.now() - v.entryAt)}</span></span>`;
   const map = { waiting:["wait","Waiting"], inside:["inside","Inside"], exited:["exited","Exited"], denied:["denied","Denied"],
     abandoned:["exited","Abandoned"], incomplete:["wait","Incomplete"] };
   const [cls, label] = map[v.status] || ["", v.status];
@@ -1230,7 +1406,8 @@ function personCard(v, actions = "") {
     <div class="meta"><h4>${esc(v.name)} ${statusBadge(v)}</h4>
     <p class="muted" style="margin:.15rem 0">Flat ${esc(v.flat)} · ${esc(visitCategory(v))} · ${visitDirection(v) === "out" ? "⬅ Going out" : "➡ Coming in"} · ${esc(v.reason)}</p>
     <p class="muted" style="margin:.15rem 0">📞 ${esc(v.phone)}${v.vehicle ? " · 🚗 " + esc(v.vehicle) : ""}</p>
-    <p class="muted" style="margin:.15rem 0">In: ${fmtTime(v.entryAt || v.createdAt)}${v.status === "inside" ? " · " + duration(Date.now() - v.entryAt) : ""}${v.exitAt ? " · Out: " + fmtTime(v.exitAt) : ""}</p>
+    <p class="muted" style="margin:.15rem 0">In: ${fmtTime(v.entryAt || v.createdAt)}${v.status === "inside" && v.entryAt ? ` · ⏱ Inside for <strong data-inside-since="${v.entryAt}">${fmtHMS(Date.now() - v.entryAt)}</strong>` : ""}${v.exitAt ? " · Out: " + fmtTime(v.exitAt) + (v.entryAt ? " · Total " + fmtHMS(insideDurationMs(v)) : "") : ""}</p>
+    ${v.guestPass ? `<p class="muted" style="margin:.15rem 0">🎟️ Owner pre-approved via guest pass</p>` : ""}${v.approver ? `<p class="muted" style="margin:.15rem 0">Approved by: ${esc(v.approver)}</p>` : ""}
     <div class="row gap wrap-row">${actions}</div></div></div>`;
 }
 function renderInside() {
@@ -1249,7 +1426,15 @@ document.addEventListener("click", (e) => {
   if (!btn) return;
   reloadDB();
   const v = db.visits.find((x) => x.id === btn.dataset.markExit);
-  if (v && v.status === "inside") { v.status = "exited"; v.exitAt = Date.now(); saveDB(); toast(`${v.name} marked as exited.`); refreshLive(); }
+  if (v && v.status === "inside") {
+    let exitAt = Date.now();
+    const edit = prompt(`Mark ${v.name} as exited now?\nInside since ${fmtTime(v.entryAt)} (${fmtHMS(Date.now() - v.entryAt)}).\nLeave blank for now, or type actual exit time HH:MM (today):`, "");
+    if (edit === null) return;
+    const m = String(edit).trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (m) { const d = new Date(); d.setHours(Number(m[1]), Number(m[2]), 0, 0); if (d.getTime() > v.entryAt && d.getTime() <= Date.now()) exitAt = d.getTime(); }
+    v.status = "exited"; v.exitAt = exitAt; saveDB();
+    toast(`${v.name} exited. Inside for ${humanDuration(insideDurationMs(v))}.`); refreshLive();
+  }
 });
 
 /* ---------- resident ---------- */
@@ -1306,7 +1491,7 @@ $("#residentPrefsForm").addEventListener("submit", (e) => {
   reloadDB();
   const flat = db.flats.find((f) => f.flat === residentFlat);
   if (!flat) return;
-  flat.prefs = { dnd: $("#prefDnd").checked, autoDelivery: $("#prefAutoDelivery").checked };
+  flat.prefs = { dnd: $("#prefDnd").checked, autoDelivery: false }; // delivery auto-approve removed: owner approval is mandatory
   saveDB();
   $("#prefsSaved").textContent = "Saved ✓";
   toast("Permission preferences saved.");
@@ -1320,8 +1505,10 @@ function approvalRow(v, byAdmin = false) {
     <p>Flat ${esc(v.flat)} · ${esc(v.reason)} · 📞 ${esc(v.phone)}${v.vehicle ? " · 🚗 " + esc(v.vehicle) : ""}</p>
     <p>Arrived ${fmtTime(v.createdAt)}${v.approvalDeadline ? " · respond by " + fmtTime(v.approvalDeadline) : ""}</p></div>
     <div class="row gap">
-      <button class="btn btn-teal" data-approve="${v.id}">✓ Approve</button>
-      <button class="btn btn-danger" data-deny="${v.id}">✕ Deny</button>
+      ${byAdmin && !db.settings.adminCanApprove
+        ? `<span class="muted">🔒 Only the flat owner can approve (admin approval is off in Settings)</span>`
+        : `<button class="btn btn-teal" data-approve="${v.id}" data-approver="${byAdmin ? "admin" : "flat-owner"}">✓ Approve</button>
+           <button class="btn btn-danger" data-deny="${v.id}" data-approver="${byAdmin ? "admin" : "flat-owner"}">✕ Deny</button>`}
     </div></div>`;
 }
 document.addEventListener("click", (e) => {
@@ -1330,8 +1517,21 @@ document.addEventListener("click", (e) => {
   reloadDB();
   const v = db.visits.find((x) => x.id === (approve || deny).dataset[approve ? "approve" : "deny"]);
   if (!v || v.status !== "waiting") { refreshLive(); return; }
-  if (approve) { v.status = "inside"; v.entryAt = Date.now(); toast(`${v.name} approved — gate screen will show the QR pass.`); }
-  else { v.status = "denied"; toast(`${v.name} denied.`); }
+  const approver = (approve || deny).dataset.approver || "flat-owner";
+  if (approver === "admin" && !db.settings.adminCanApprove) {
+    toast("Only the flat owner can approve. Admin approval is off in Settings."); return;
+  }
+  if (approver === "flat-owner" && residentFlat !== v.flat) {
+    toast("Only the owner of flat " + v.flat + " can approve this entry."); return;
+  }
+  if (approve) {
+    v.status = "inside"; v.entryAt = Date.now(); v.approver = approver; v.approvedAt = Date.now();
+    v.approvalType = approver === "admin" ? "admin-approved" : "flat-owner-approved";
+    toast(`${v.name} approved by ${approver} — gate screen will announce: Accepted. Please go inside.`);
+  } else {
+    v.status = "denied"; v.denyReason = "owner-denied"; v.approver = approver;
+    toast(`${v.name} declined — gate screen will announce: Declined. Your permission is rejected.`);
+  }
   saveDB(); refreshLive();
 });
 
@@ -1339,15 +1539,18 @@ function renderResidentHome() {
   const flat = db.flats.find((f) => f.flat === residentFlat);
   $("#residentHello").textContent = `Flat ${residentFlat}${flat ? " — " + flat.resident : ""}`;
   $("#prefDnd").checked = !!flat?.prefs?.dnd;
-  $("#prefAutoDelivery").checked = !!flat?.prefs?.autoDelivery;
   const waiting = db.visits.filter((v) => v.flat === residentFlat && v.status === "waiting");
   $("#approvalList").innerHTML = waiting.length ? waiting.map((v) => approvalRow(v)).join("")
     : `<p class="muted">No one is waiting right now.</p>`;
+  const insideMine = db.visits.filter((v) => v.flat === residentFlat && v.status === "inside")
+    .sort((a, b) => a.entryAt - b.entryAt);
+  $("#residentInside").innerHTML = insideMine.length ? insideMine.map((v) => personCard(v)).join("")
+    : `<p class="muted">Nobody is inside your flat right now.</p>`;
   const today = db.visits.filter((v) => v.flat === residentFlat && v.createdAt >= todayStart());
   $("#residentVisitors").innerHTML = today.length ? today.map((v) => `<div class="visit-row">
       ${v.photo ? `<img src="${v.photo}" alt="">` : `<img alt="">`}
       <div class="meta"><h4>${esc(v.name)} ${statusBadge(v)}</h4>
-      <p>${esc(v.mode)} · ${esc(v.reason)} · ${fmtTime(v.entryAt || v.createdAt)}${v.exitAt ? " → " + fmtTime(v.exitAt) : ""}</p></div></div>`).join("")
+      <p>${esc(v.mode)} · ${esc(v.reason)} · ${fmtTime(v.entryAt || v.createdAt)}${v.exitAt ? " → " + fmtTime(v.exitAt) + " · " + fmtHMS(insideDurationMs(v)) : v.status === "inside" && v.entryAt ? ` · ⏱ <strong data-inside-since="${v.entryAt}">${fmtHMS(Date.now() - v.entryAt)}</strong>` : ""}</p></div></div>`).join("")
     : `<p class="muted">No visitors today yet.</p>`;
   const passes = db.passes.filter((p) => p.flat === residentFlat && p.validUntil > Date.now());
   $("#myPasses").innerHTML = passes.length ? passes.map((p) => `<div class="visit-row"><div class="meta">
@@ -1422,6 +1625,12 @@ function renderAdminHome() {
   ].map(([label, n, cls]) => `<div class="stat ${cls}"><b>${n}</b>${label}</div>`).join("");
   $("#adminWaiting").innerHTML = waiting.length ? waiting.map((v) => approvalRow(v, true)).join("")
     : `<p class="muted">Nobody waiting.</p>`;
+  const insideSorted = inside.slice().sort((a, b) => a.entryAt - b.entryAt);
+  const longest = insideSorted[0];
+  $("#adminInside").innerHTML = insideSorted.length
+    ? `<p class="muted">Longest inside: <strong>${esc(longest.name)}</strong> (Flat ${esc(longest.flat)}) — <strong data-inside-since="${longest.entryAt}">${fmtHMS(Date.now() - longest.entryAt)}</strong></p>` +
+      insideSorted.map((v) => personCard(v, `<button class="btn btn-ghost" data-mark-exit="${v.id}">Mark exit</button>`)).join("")
+    : `<p class="muted">Nobody is inside right now.</p>`;
   $("#adminOverstay").innerHTML = overstay.length ? overstay.map((v) => personCard(v,
     `<button class="btn btn-ghost" data-mark-exit="${v.id}">Mark exit</button>`)).join("")
     : `<p class="muted">No overstays. Limit is ${db.settings.overstay} hours (change in Settings).</p>`;
@@ -1509,17 +1718,18 @@ function renderHistory() {
     ${v.photo ? `<img src="${v.photo}" alt="">` : `<img alt="">`}
     <div class="meta"><h4>${esc(v.name)} ${statusBadge(v)}</h4>
     <p>Flat ${esc(v.flat)} · ${esc(visitCategory(v))} · ${visitDirection(v) === "out" ? "⬅ out" : "➡ in"} · ${esc(v.reason)} · 📞 ${esc(v.phone)}</p>
-    <p>${fmtTime(v.entryAt || v.createdAt)}${v.exitAt ? " → " + fmtTime(v.exitAt) + " (" + duration(v.exitAt - v.entryAt) + ")" : ""} · ${esc(v.code)}</p></div>
+    <p>${fmtTime(v.entryAt || v.createdAt)}${v.exitAt ? " → " + fmtTime(v.exitAt) + " (" + fmtHMS(insideDurationMs(v)) + ")" : v.status === "inside" && v.entryAt ? ` · ⏱ inside <strong data-inside-since="${v.entryAt}">${fmtHMS(Date.now() - v.entryAt)}</strong>` : ""} · ${esc(v.code)}${v.approver ? " · approved by " + esc(v.approver) : ""}</p></div>
     <button class="btn btn-ghost" data-visit-view="${v.id}">View</button></div>`).join("")
     : `<p class="muted">No visits match these filters.</p>`;
 }
 ["histDate", "histFlat", "histStatus", "histSearch", "histCategory", "histDirection"].forEach((id) =>
   $("#" + id).addEventListener("input", renderHistory));
 $("#exportCsvBtn").addEventListener("click", () => {
-  const rows = [["Name","Flat","Phone","OTP verified","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Pass code","Video clips","Hands-free","Category","Direction","Transcript"]];
+  const rows = [["Name","Flat","Phone","OTP verified","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Duration minutes","Approver","Pass code","Video clips","Hands-free","Category","Direction","Transcript"]];
   filteredHistory().forEach((v) => rows.push([v.name, v.flat, v.phone, v.otpVerified ? "yes" : "no", v.mode, v.reason, v.vehicle, v.status,
     v.entryAt ? new Date(v.entryAt).toISOString() : "", v.exitAt ? new Date(v.exitAt).toISOString() : "",
-    v.exitAt && v.entryAt ? duration(v.exitAt - v.entryAt) : "", v.code, (v.clipIds || []).join(" "),
+    v.entryAt ? fmtHMS(insideDurationMs(v)) + (v.status === "inside" ? " (still inside)" : "") : "",
+    v.entryAt ? durationMinutes(insideDurationMs(v)) : "", v.approver || "", v.code, (v.clipIds || []).join(" "),
     v.handsFree ? "yes" : "no", visitCategory(v), visitDirection(v), (v.transcript || []).map((m) => `${m.role}: ${m.text}`).join(" | ")]));
   const csv = rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
@@ -1547,7 +1757,8 @@ document.addEventListener("click", (e) => {
       <dt>Mode</dt><dd>${esc(v.mode)}${v.guestPass ? " (guest pass)" : ""}</dd>
       <dt>Category</dt><dd>${esc(visitCategory(v))}</dd>
       <dt>Direction</dt><dd>${visitDirection(v) === "out" ? "⬅ Going out" : "➡ Coming in"}</dd>
-      <dt>Duration</dt><dd>${v.entryAt && v.exitAt ? duration(v.exitAt - v.entryAt) : "—"}</dd>
+      <dt>Duration</dt><dd>${v.entryAt ? fmtHMS(insideDurationMs(v)) + " (" + humanDuration(insideDurationMs(v)) + ")" + (v.status === "inside" ? " — still inside" : "") : "—"}</dd>
+      <dt>Approved by</dt><dd>${v.guestPass ? "Owner pre-approved via guest pass" : esc(v.approver || "—")}${v.approvedAt ? " · " + fmtTime(v.approvedAt) : ""}</dd>
       <dt>Reason</dt><dd>${esc(v.reason)}</dd><dt>Vehicle</dt><dd>${esc(v.vehicle || "—")}</dd>
       <dt>Pass code</dt><dd>${esc(v.code)}</dd>
       <dt>OTP</dt><dd>${v.otpVerified ? "📱 Phone verified with OTP" : "Not OTP-verified"}</dd>
@@ -1557,7 +1768,7 @@ document.addEventListener("click", (e) => {
         : "None linked"}</dd>
       <dt>Arrived</dt><dd>${fmtTime(v.createdAt)}</dd>
       <dt>Entered</dt><dd>${fmtTime(v.entryAt)}</dd>
-      <dt>Exited</dt><dd>${fmtTime(v.exitAt)}${v.exitAt && v.entryAt ? " (" + duration(v.exitAt - v.entryAt) + ")" : ""}</dd>
+      <dt>Exited</dt><dd>${fmtTime(v.exitAt)}${v.exitAt && v.entryAt ? " (" + fmtHMS(insideDurationMs(v)) + ")" : ""}</dd>
     </dl>
     ${v.status === "inside" ? `<button class="btn btn-teal" data-mark-exit="${v.id}">Mark exit</button>` : ""}`;
   $("#visitModal").classList.remove("hidden");
@@ -1596,9 +1807,11 @@ function renderReports() {
     visits.filter((v) => new Date(v.createdAt).getHours() === h).length]).filter(([, n]) => n > 0);
   const stays = visits.filter((v) => v.entryAt && v.exitAt);
   const avg = stays.length ? duration(stays.reduce((s, v) => s + (v.exitAt - v.entryAt), 0) / stays.length) : "—";
+  const longestStay = stays.length ? stays.reduce((a, v) => insideDurationMs(v) > insideDurationMs(a) ? v : a) : null;
   $("#reportBox").innerHTML =
     `<div class="stats"><div class="stat"><b>${visits.length}</b>Visits (${reportDays} days)</div>
      <div class="stat"><b>${avg}</b>Average stay</div>
+     <div class="stat"><b>${longestStay ? fmtHMS(insideDurationMs(longestStay)) : "—"}</b>Longest stay${longestStay ? " (" + esc(longestStay.name) + ", Flat " + esc(longestStay.flat) + ")" : ""}</div>
      <div class="stat"><b>${visits.filter((v) => v.status === "denied").length}</b>Denied</div></div>` +
     barChart("Visitors per day", perDay) +
     `<div class="grid-2">${barChart("Arrival hours", hours)}${barChart("Top flats", countBy("flat"))}</div>` +
@@ -1630,7 +1843,8 @@ document.addEventListener("click", (e) => {
 
 /* settings */
 function renderSettings() {
-  $("#setApproval").checked = db.settings.approval;
+  $("#setApproval").checked = true; // mandatory, locked
+  $("#setAdminCanApprove").checked = !!db.settings.adminCanApprove;
   $("#setIdVisitor").checked = db.settings.idVisitor;
   $("#setIdDelivery").checked = db.settings.idDelivery;
   $("#setAudio").checked = db.settings.audio;
@@ -1638,7 +1852,6 @@ function renderSettings() {
   $("#setLang").value = db.settings.lang;
   $("#setOtp").checked = !!db.settings.otpRequired;
   $("#setApprovalTimeout").value = String(db.settings.approvalTimeout);
-  $("#setTimeoutAction").value = db.settings.timeoutAction;
   $("#setSensor").checked = !!db.settings.sensor;
   $("#setSensitivity").value = db.settings.sensitivity;
   $("#setStopSeconds").value = String(db.settings.stopSeconds);
@@ -1652,12 +1865,13 @@ function renderSettings() {
 $("#settingsForm").addEventListener("submit", (e) => {
   e.preventDefault();
   db.settings = {
-    approval: $("#setApproval").checked, idVisitor: $("#setIdVisitor").checked,
+    approval: true, adminCanApprove: $("#setAdminCanApprove").checked,
+    idVisitor: $("#setIdVisitor").checked,
     idDelivery: $("#setIdDelivery").checked, audio: $("#setAudio").checked,
     overstay: Number($("#setOverstay").value), lang: $("#setLang").value,
     otpRequired: $("#setOtp").checked,
     approvalTimeout: Number($("#setApprovalTimeout").value),
-    timeoutAction: $("#setTimeoutAction").value,
+    timeoutAction: "deny", // timeout always declines
     sensor: $("#setSensor").checked, sensitivity: $("#setSensitivity").value,
     stopSeconds: Number($("#setStopSeconds").value),
     maxClip: Number($("#setMaxClip").value),
@@ -1812,10 +2026,12 @@ const HF_TEXT = {
     otpLocked: "Too many wrong OTP attempts. Say resend for a new OTP, or type it on the screen.",
     idPhoto: "Please show your ID card to the camera and hold it still. If it is Aadhaar, cover the first eight digits.",
     photo: "Please look at the camera for your photo.",
-    waiting: "Please wait. I am asking the flat owner for permission.",
-    granted: "Access granted. Please go in. Show your QR pass when you leave.",
-    denied: "Sorry, access is denied. Please speak to security at the gate.",
-    deniedTimeout: "Sorry, the flat owner did not respond. Please call the owner and try again.",
+    waiting: "Please wait. Asking flat owner permission.",
+    photoCaptured: "Photo captured. Now I will ask your details.",
+    lookCamera: "Please look at the camera.",
+    granted: "Accepted. Please go inside.",
+    denied: "Declined. Your permission is rejected.",
+    deniedTimeout: "Declined. Your permission is rejected. The flat owner did not respond. Please call the owner.",
     stillThere: "Are you still there? Please say yes to continue.",
     abandoned: "No response, so I have cancelled this entry. Thank you.",
     cancelled: "Cancelled. Thank you.",
@@ -1827,7 +2043,7 @@ const HF_TEXT = {
     exitWho: "Are you a visitor going out, or a flat owner going out?",
     exitCode: "Please say your pass code, or the last four digits of your phone number. You can also show your QR pass to the camera.",
     exitNotFound: "I could not find your entry. Please say the pass code or last four phone digits again.",
-    goodbye: (name) => `Thank you, ${name}. Your exit is saved. Goodbye.`,
+    goodbye: (name, dur) => dur ? `Thank you, ${name}. You were inside for ${dur}. Goodbye.` : `Thank you, ${name}. Your exit is saved. Goodbye.`,
     noHear: "Sorry, I could not hear you.",
     typeFallback: "Voice is not working. Please type your answer below, or tap an option.",
     listening: "Listening… please speak",
@@ -1851,9 +2067,11 @@ const HF_TEXT = {
     idPhoto: "దయచేసి మీ ID కార్డును కెమెరాకు చూపించి స్థిరంగా పట్టుకోండి. ఆధార్ అయితే మొదటి ఎనిమిది అంకెలను కప్పండి.",
     photo: "దయచేసి మీ ఫోటో కోసం కెమెరా వైపు చూడండి.",
     waiting: "దయచేసి వేచి ఉండండి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను.",
-    granted: "ప్రవేశం అనుమతించబడింది. దయచేసి లోపలికి వెళ్ళండి. బయటకు వెళ్ళేటప్పుడు QR పాస్ చూపించండి.",
-    denied: "క్షమించండి, ప్రవేశం నిరాకరించబడింది. దయచేసి గేట్ సెక్యూరిటీతో మాట్లాడండి.",
-    deniedTimeout: "క్షమించండి, ఫ్లాట్ యజమాని స్పందించలేదు. దయచేసి యజమానిని ఫోన్ చేసి మళ్ళీ ప్రయత్నించండి.",
+    photoCaptured: "ఫోటో తీశాను. ఇప్పుడు మీ వివరాలు అడుగుతాను.",
+    lookCamera: "దయచేసి కెమెరా వైపు చూడండి.",
+    granted: "అంగీకరించబడింది. లోపలికి వెళ్ళండి.",
+    denied: "తిరస్కరించబడింది. మీ అనుమతి నిరాకరించబడింది.",
+    deniedTimeout: "తిరస్కరించబడింది. మీ అనుమతి నిరాకరించబడింది. ఫ్లాట్ యజమాని స్పందించలేదు. దయచేసి యజమానిని ఫోన్ చేయండి.",
     stillThere: "మీరు ఇంకా అక్కడే ఉన్నారా? కొనసాగించడానికి అవును అని చెప్పండి.",
     abandoned: "స్పందన లేదు, కాబట్టి ఈ ఎంట్రీని రద్దు చేశాను. ధన్యవాదాలు.",
     cancelled: "రద్దు చేశాను. ధన్యవాదాలు.",
@@ -1865,7 +2083,7 @@ const HF_TEXT = {
     exitWho: "మీరు బయటకు వెళ్తున్న సందర్శకులా, లేదా ఫ్లాట్ యజమానులా?",
     exitCode: "దయచేసి మీ పాస్ కోడ్, లేదా మీ ఫోన్ చివరి నాలుగు అంకెలు చెప్పండి. QR పాస్‌ను కెమెరాకు కూడా చూపించవచ్చు.",
     exitNotFound: "మీ ఎంట్రీ నాకు దొరకలేదు. దయచేసి పాస్ కోడ్ లేదా ఫోన్ చివరి నాలుగు అంకెలు మళ్ళీ చెప్పండి.",
-    goodbye: (name) => `ధన్యవాదాలు, ${name}. మీ ఎగ్జిట్ సేవ్ అయింది. వీడ్కోలు.`,
+    goodbye: (name, dur) => dur ? `ధన్యవాదాలు, ${name}. మీరు లోపల ${dur} ఉన్నారు. వీడ్కోలు.` : `ధన్యవాదాలు, ${name}. మీ ఎగ్జిట్ సేవ్ అయింది. వీడ్కోలు.`,
     noHear: "క్షమించండి, మీ మాట నాకు వినిపించలేదు.",
     typeFallback: "వాయిస్ పని చేయడం లేదు. దయచేసి కింద మీ జవాబు టైప్ చేయండి, లేదా ఒక ఎంపిక నొక్కండి.",
     listening: "వింటున్నాను… దయచేసి మాట్లాడండి",
@@ -1895,7 +2113,7 @@ function hfSetStage(stage) {
   $("#hfStageLabel").textContent = {
     greeting: "Person arrived", collecting: "Voice details", confirm: "Confirm details",
     otp: "OTP verification", photo: "Photo", approval: "Flat owner permission",
-    result: "Entry pass", granted: "Access granted", denied: "Access denied",
+    result: "Entry pass", granted: "Accepted", denied: "Declined",
     abandoned: "Entry cancelled", stillThere: "Are you still there?"
   }[stage] || "Hands-free voice entry";
 }
@@ -1943,7 +2161,7 @@ function hfSaveDraft(status = "incomplete") {
     direction: d.direction || entry.direction || "in",
     name: d.name || "Voice visitor", flat: d.flat || "", phone: d.phone || "",
     vehicle: d.vehicle || "", reason: d.reason || "",
-    photo: entry.photo || "", idPhoto: entry.idPhoto || "", audio: entry.audio || "",
+    photo: entry.photo || "", photoCapturedAt: entry.photoCapturedAt || null, idPhoto: entry.idPhoto || "", audio: entry.audio || "",
     status, denyReason: status === "abandoned" ? (entry.abandonReason || "person-left") : "",
     guestPass: false, otpVerified: !!entry.otpVerified, handsFree: true,
     transcript: hf.transcript.slice(),
@@ -2209,11 +2427,8 @@ async function hfCapture(kind) {
 }
 async function hfPhotoStep() {
   hfSetStage("photo");
-  if (!entry.photo) {
-    await hfSpeak(hfT().photo);
-    await new Promise((r) => setTimeout(r, 1200));
-    await hfCapture("face");
-  }
+  // Face photo was already captured FIRST, before any detail question.
+  if (!entry.photo && !entry.photoFallback) await hfCaptureFirst();
   if (idRequiredFor(entry.mode) && !entry.idPhoto) {
     await hfSpeak(hfT().idPhoto);
     for (let n = 4; n > 0; n--) {
@@ -2251,17 +2466,20 @@ async function hfSubmitAndWait() {
       hfSetStage("result");
       // attach final transcript (includes approval announcement below)
       if (v.status === "inside") {
-        hfShowResult(`<div class="result-emoji">✅</div><h2>${lang === "te" ? "ప్రవేశం అనుమతించబడింది" : "Access granted"}</h2>
+        hfShowResult(`<div class="result-emoji">✅</div><h2>${announcementFor("inside", lang).headline}</h2>
           ${v.photo ? `<img class="pass-photo" src="${v.photo}" alt="Visitor photo">` : ""}
           <p><strong>${esc(v.name)}</strong> · Flat ${esc(v.flat)}</p>
+          <p class="muted">${v.guestPass ? "Owner pre-approved via guest pass" : announcementFor("inside", lang).sub}</p>
           <div class="qr-box" id="hfQrBox"></div><div class="pass-code">${esc(v.code)}</div>`);
         const payload = JSON.stringify({ app: "gatebook", code: v.code, name: v.name, flat: v.flat, at: v.entryAt });
         if (window.QRCode) new QRCode($("#hfQrBox"), { text: payload, width: 190, height: 190, correctLevel: QRCode.CorrectLevel.M });
         else $("#hfQrBox").innerHTML = `<div style="padding:1.2rem;font-weight:800">${esc(v.code)}</div>`;
         await hfSpeak(hfT().granted);
       } else {
-        hfShowResult(`<div class="result-emoji">⛔</div><h2>${lang === "te" ? "ప్రవేశం నిరాకరించబడింది" : "Access denied"}</h2>
-          <p>${esc(v.name)} · Flat ${esc(v.flat)}</p>`);
+        hfShowResult(`<div class="result-emoji">⛔</div><h2>${announcementFor("denied", lang, v.denyReason).headline}</h2>
+          ${v.photo ? `<img class="pass-photo" src="${v.photo}" alt="Visitor photo">` : ""}
+          <p>${esc(v.name)} · Flat ${esc(v.flat)}</p>
+          <p class="muted">${announcementFor("denied", lang, v.denyReason).sub}</p>`);
         await hfSpeak(v.denyReason === "owner-timeout" ? hfT().deniedTimeout : hfT().denied);
       }
       v.transcript = hf.transcript.slice(); saveDB();
@@ -2442,8 +2660,9 @@ async function hfOutFlow() {
     };
     hfFinishMovement(record, `<div class="result-emoji">👋</div><h2>${lang === "te" ? "వీడ్కోలు" : "Goodbye"}</h2>
       <p><strong>${esc(visit.name)}</strong> · Flat ${esc(visit.flat)}</p>
-      <p class="muted">Inside for ${duration(now - (visit.entryAt || now))}</p>`);
-    await hfSpeak(hfT().goodbye(visit.name));
+      <p>Entered: ${fmtTime(visit.entryAt)} · Exited: ${fmtTime(now)}</p>
+      <p class="muted">Inside for <strong>${fmtHMS(now - (visit.entryAt || now))}</strong> (${humanDuration(now - (visit.entryAt || now), lang)})</p>`);
+    await hfSpeak(hfT().goodbye(visit.name, humanDuration(now - (visit.entryAt || now), lang)));
     const v = db.visits.find((x) => x.id === record.id);
     if (v) { v.transcript = hf.transcript.slice(); saveDB(); }
     return;
@@ -2523,6 +2742,54 @@ async function hfVisitorFlow(branch) {
   await hfPhotoStep();
   await hfSubmitAndWait();
 }
+
+// CAPTURE FIRST: person appears -> auto-capture photo -> only then ask details.
+async function hfCaptureFirst() {
+  hfSetStage("photo");
+  const video = $("#hfVideo");
+  if (sensor.stream) { video.srcObject = sensor.stream; video.play().catch(() => {}); }
+  entry.captureAttempts = 0;
+  const personPresent = () => !sensor.absentSince || Date.now() - sensor.absentSince < 3000;
+  while (nextCaptureAction({ captured: !!entry.photo, fallbackResolved: !!entry.photoFallback,
+      attempts: entry.captureAttempts, personPresent: personPresent() }) === "capture") {
+    entry.captureAttempts++;
+    // Best frame: sample up to ~2s for a stable, non-blank frame / face.
+    let best = 0, faceSeen = false;
+    const detector = ("FaceDetector" in window) ? (() => { try { return new FaceDetector({ fastMode: true }); } catch { return null; } })() : null;
+    for (let i = 0; i < 8 && !faceSeen; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const src = $("#sensorVideo").videoWidth ? $("#sensorVideo") : video;
+      if (src.videoWidth) best = Math.max(best, frameVariance(src));
+      if (detector && src.readyState >= 2) {
+        try { faceSeen = (await detector.detect(src)).length > 0; } catch {}
+      }
+      if (best > 18) break;
+      if (!personPresent()) break;
+    }
+    const src = $("#sensorVideo").videoWidth ? $("#sensorVideo") : video;
+    if ((faceSeen || best > 12) && src.videoWidth) {
+      entry.photo = captureFrame(src);
+      entry.photoCapturedAt = Date.now();
+      $("#hfPhoto").src = entry.photo; $("#hfPhoto").classList.remove("hidden");
+      $("#hfQuestion").textContent = "✅ " + hfT().photoCaptured;
+      hfSaveDraft(); // draft saved WITH photo + timestamp + clip, before details
+      await hfSpeak(hfT().photoCaptured);
+      return true;
+    }
+    if (!personPresent() && entry.captureAttempts >= 1) throw { abandoned: true };
+    if (entry.captureAttempts < 3) await hfSpeak(hfT().lookCamera);
+  }
+  if (!entry.photo && !entry.photoFallback) {
+    // Fallback after 3 failed attempts: manual capture / upload, then details.
+    await hfSpeak(lang === "te" ? "ఫోటో స్పష్టంగా రాలేదు. దయచేసి ఫోటో అప్‌లోడ్ చేయండి లేదా కెమెరా ముందు నిలబడండి."
+                                : "I could not capture a clear photo. Please upload a photo, or stand in front of the camera.");
+    await hfCapture("face"); // upload fallback when camera frame unavailable
+    entry.photoCapturedAt = entry.photoCapturedAt || Date.now();
+    hfSaveDraft();
+    await hfSpeak(hfT().photoCaptured);
+  }
+  return !!entry.photo;
+}
 async function startHandsFree(source = "auto") {
   if (hf.active) return;
   if (source === "auto" && (!db.settings.autoVoice || !db.settings.handsFreeEnabled)) return;
@@ -2546,7 +2813,8 @@ async function startHandsFree(source = "auto") {
   hfSetStage("greeting"); hfRenderTranscript(); hfRenderChecklist();
   const video = $("#hfVideo");
   if (sensor.stream) { video.srcObject = sensor.stream; video.play().catch(() => {}); }
-  // 1) Capture immediately + ensure sensor video recording
+  // 1) Start sensor video recording; photo capture is step one in the try
+  //    block below, BEFORE greeting or any detail question.
   if (db.settings.sensor && !sensor.stream) await startSensor();
   if (sensor.stream) {
     video.srcObject = sensor.stream; video.play().catch(() => {});
@@ -2555,10 +2823,6 @@ async function startHandsFree(source = "auto") {
       startRecording(source === "manual" ? "manual" : "motion");
     }
     entry.clipId = sensor.clipId;
-    try {
-      entry.photo = captureFrame($("#sensorVideo").videoWidth ? $("#sensorVideo") : video);
-      if (entry.photo) { $("#hfPhoto").src = entry.photo; $("#hfPhoto").classList.remove("hidden"); }
-    } catch {}
   }
   hfSaveDraft();
   // Person-left monitor
@@ -2566,7 +2830,7 @@ async function startHandsFree(source = "auto") {
   hf.monitor = setInterval(() => {
     hfRenderChecklist();
     if (!hf.active || hf.stillPrompted) return;
-    if (!["greeting", "collecting", "confirm", "otp", "photo"].includes(hf.stage)) return;
+    if (!["greeting", "collecting", "confirm", "otp", "photo"].includes(hf.stage)) return; // includes capture-first
     if (sensor.stream && sensor.absentSince &&
         Date.now() - sensor.absentSince >= (db.settings.stopSeconds || 10) * 1000) {
       hf.stillPrompted = true;
@@ -2578,6 +2842,9 @@ async function startHandsFree(source = "auto") {
     }
   }, 1000);
   try {
+    // 1) CAPTURE FIRST — no detail question is asked before the photo.
+    await hfCaptureFirst();
+    if (session !== hf.session) return;
     // 2) Greeting, then FIRST question: coming in / flat owner / going out / delivery-service
     const greeting = db.settings.greetingText || hfT().greeting;
     await hfSpeak(greeting);

@@ -23,8 +23,17 @@ recommended**, and speech recognition needs internet.
 When a person comes to the gate, with **no tapping**:
 
 1. **Capture first** — the sensor detects the person (~1s sustained),
-   immediately captures the face photo and starts sensor video
-   recording (red ● REC). An empty gate is never recorded.
+   starts sensor video recording (red ● REC) and **automatically
+   captures the person's photo before asking anything**: it samples up
+   to ~2s for a stable/face frame, shows the captured photo with a
+   spoken **"Photo captured"**, and saves the entry draft with the
+   photo, timestamp and video-clip link. If the frame is unclear it
+   says *"Please look at the camera"* and retries up to 3 times, then
+   offers manual capture/upload fallback. Only after capture (or the
+   fallback) does it ask the remaining details. If the person leaves
+   before capture completes, an **abandoned** attempt is saved with
+   timestamp/video clip and it returns to watching — no entry is
+   granted. An empty gate is never recorded.
 2. **The app asks first, by voice:** *"Are you coming in as a visitor,
    are you a flat owner, are you going out, or is it delivery or
    service?"* (Telugu: *"మీరు లోపలికి వస్తున్న సందర్శకులా, ఫ్లాట్
@@ -39,7 +48,9 @@ When a person comes to the gate, with **no tapping**:
      *"Which flat or room are you going to?"*, then *"Why have you
      come?"*, confirms the summary aloud (yes/no, correction by
      field), ID-card photo if required, **flat-owner permission**,
-     then announces access granted/denied and shows the **QR pass**.
+     then announces **"Accepted. Please go inside."** on approval or
+     **"Declined. Your permission is rejected."** if permission is not
+     given, and shows the **QR pass** on approval.
    - **Flat owner coming in** — asks name and flat number, verifies
      resident **PIN or OTP** by voice, logs a resident entry
      (`category=flat-owner`, `direction=in`), welcomes them by voice.
@@ -50,8 +61,7 @@ When a person comes to the gate, with **no tapping**:
      (`direction=out`, exit time + duration) is saved with a voice
      goodbye. Flat owners verify PIN/OTP and their exit is logged.
    - **Delivery / service** — name, phone + OTP, flat/room, reason or
-     company, flat-owner permission (the auto-approve-Delivery setting
-     is respected), QR pass, save.
+     company, **mandatory flat-owner permission**, QR pass, save.
 4. **All data is maintained** on every record: category
    (visitor/flat-owner/delivery/service), direction (in/out), captured
    photo, ID photo, linked video clip, the **full voice Q&A
@@ -81,10 +91,16 @@ server-side — see the OTP section below.
 
 ## Manual entry flow (tap mode)
 
-1. **Mode tiles** — Visitor, Delivery, Cab/Vehicle, Service Staff,
-   Resident In/Out, or Exit with QR/Code. A guest-pass strip accepts a
-   6-digit code from a flat owner (skips owner permission, still
-   captures OTP + photo + phone).
+1. **Capture first, then mode/details** — tapping a mode tile
+   (Visitor, Delivery, Cab/Vehicle, Service Staff, Resident In/Out)
+   opens the camera and auto-captures the person's photo first
+   (best frame, "Photo captured" announcement, up to 3 retries with
+   *"Please look at the camera"*, then manual capture/upload or
+   continue-without-photo fallback). Only after capture are details
+   asked. The draft record is saved with the photo from the start.
+   A guest-pass strip accepts a 6-digit code from a flat owner —
+   that counts as **owner pre-approval** (labelled as such), and
+   still captures photo + OTP + phone.
 2. **One-sentence voice entry** — tap the mic and say e.g. *"My name is
    Ravi, going to flat 402, phone 9876543210, came to deliver a parcel"*
    (English or Telugu-roman style). Speech recognition (`en-IN` /
@@ -108,19 +124,49 @@ server-side — see the OTP section below.
    Visitor/Service, OFF for Delivery/Cab) with an Aadhaar masking
    warning. Optional 5-second voice note. Photos are compressed in
    the browser.
-5. **Flat-owner permission** — after OTP + photo, the request (photo,
-   name, phone, reason, mode, arrival time, OTP-verified badge) goes
-   to the flat owner, who approves/denies from the Resident view. The
-   gate screen shows a live countdown (admin setting, default 120s);
-   on timeout the entry is auto-denied by default (visitor is told to
-   call the owner) or auto-allowed if the admin chooses that. Owners
-   can set per-flat preferences: **Do Not Disturb** (auto-deny all,
-   guest passes still work) and **auto-approve Delivery**. Blocked
-   phone numbers are always denied. Every outcome is logged.
-6. **QR entry pass** — on grant, a pass screen shows photo, big pass
+5. **Mandatory flat-owner permission** — whoever comes (visitor,
+   delivery, cab, service — every non-resident mode), entry is granted
+   **only if the flat owner approves**. There are no bypasses: the
+   approval setting is locked always-on, delivery auto-approve was
+   removed, and if the owner does not respond within the timeout
+   (admin setting, default 120s) the entry is **declined** — there is
+   no auto-allow. If the flat has no owner registered or the owner is
+   unreachable, the entry waits and then declines; it never
+   auto-grants. The only exceptions, both clearly labelled: a
+   **guest pass created by the owner** counts as owner pre-approval,
+   and a **flat owner entering their own flat** verifies by PIN/OTP
+   (no self-approval). Blocked numbers are denied even with a guest
+   pass. By default only the flat owner can approve; an admin setting
+   ("Admin can approve if flat owner is unavailable", default OFF)
+   can allow admin approval, recorded as `approver = admin`.
+   Announcements are exact, spoken and on screen:
+   - Approved: **"Accepted. Please go inside."**
+     (Telugu: "అంగీకరించబడింది. లోపలికి వెళ్ళండి.") then the QR pass.
+   - Declined / no permission / timeout / Do Not Disturb / blocked:
+     **"Declined. Your permission is rejected."**
+     (Telugu: "తిరస్కరించబడింది. మీ అనుమతి నిరాకరించబడింది.")
+     with the reason shown smaller underneath.
+   - Waiting: **"Please wait. Asking flat owner permission."**
+6. **Inside-time maintenance** — on grant, the entry timestamp is
+   saved. **Inside Now** shows a live ticking duration per person
+   (`HH:MM:SS`, updating every second, always computed from the saved
+   timestamp so it survives reload), entry time, flat, category and
+   overstay highlight. The resident view lists who is currently
+   inside their flat with live duration; the admin dashboard shows
+   the inside count, the longest-inside person, and everyone inside
+   sorted by duration. On exit (QR / code / voice / admin mark-exit,
+   with optional actual-exit-time edit) the exit timestamp and total
+   duration are saved permanently, the exit screen shows entry time,
+   exit time and total duration, and the app announces *"Thank you.
+   You were inside for X hours Y minutes."* History, record modal,
+   CSV (duration + duration minutes + approver) and reports
+   (average stay, longest stay) all use the same saved timestamps;
+   people who never exit stay "inside" with a growing duration and
+   overstay warning.
+7. **QR entry pass** — on grant, a pass screen shows photo, big pass
    code and a QR encoding code/name/flat/time. Exit by scanning the QR
    (BarcodeDetector or jsQR) or typing the pass code / last 4 phone
-   digits; exit time and duration are shown.
+   digits.
 
 ## Sensor-triggered video recording
 
@@ -176,12 +222,15 @@ reliability in low light.
 ## Other screens
 
 - **Inside Now** — everyone currently inside with photo, flat, entry
-  time, live duration, overstay highlight past the admin limit
-  (default 8h), search, and mark-exit.
+  time, live ticking `HH:MM:SS` duration (from saved timestamps),
+  overstay highlight past the admin limit (default 8h), search, and
+  mark-exit (with optional actual-exit-time edit).
 - **Resident** — flat + PIN login or flat + registered-phone OTP
   login, waiting permission requests with visitor photo and
-  OTP-verified badge, permission preferences (Do Not Disturb,
-  auto-approve Delivery), today's visitors, one-time guest pass codes
+  OTP-verified badge, permission preference (Do Not Disturb;
+  approval itself is mandatory and cannot be switched off),
+  who is currently inside their flat with live duration, today's
+  visitors, one-time guest pass codes
   (today / 3 / 7 days).
 - **Admin** — first-run setup creates the admin PIN (no demo
   credentials anywhere in the UI; stored hashed). Dashboard stats,
@@ -190,9 +239,10 @@ reliability in low light.
   visitor record (ID card, voice note and video clips are
   admin-only), 🎥 Video Clips, blocked numbers, settings (hands-free
   auto-voice, question wait, greeting text, OTP,
-  owner-permission timeout/action, sensor + recording, ID rules,
+  owner-permission timeout (timeout always declines),
+  admin-can-approve toggle (default off), sensor + recording, ID rules,
   overstay, audio, language), reports (visitors per day 7/30 days,
-  arrival hours, top flats, reasons, average stay), and full data
+  arrival hours, top flats, reasons, average + longest stay), and full data
   reset (also clears video clips).
 - **Privacy** — ID-card photos, voice notes and video clips
   auto-delete after the retention period (default 30 days).
