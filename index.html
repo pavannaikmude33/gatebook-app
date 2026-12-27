@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GateBook — Smart Apartment Gate</title>
-<meta name="description" content="GateBook entry pass system: hands-free automatic voice entry when a person arrives, camera photo capture, flat-owner permission, sensor-triggered video recording and QR entry pass for apartment gates.">
+<meta name="description" content="GateBook entry pass system: hands-free automatic voice entry when a person arrives, camera photo capture, flat-owner permission, sensor photo capture and QR entry pass (no video recording) for apartment gates.">
 <meta name="theme-color" content="#07332f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2307332f'/%3E%3Cpath d='M28 82V34a22 22 0 0 1 44 0v48h-14V34a8 8 0 0 0-16 0v48z' fill='%23f2a93b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
@@ -22,8 +22,7 @@
     <button data-nav="gate" data-i18n="navGate">Gate</button>
     <button data-nav="inside"><span data-i18n="navInside">Inside Now</span> <span class="pill" id="insideCount">0</span></button>
     <button data-nav="resident" data-i18n="navResident">Resident</button>
-    <button data-nav="admin" data-i18n="navAdmin">Admin</button>
-    <span id="globalRec" class="rec-badge hidden" role="status">● REC <span id="globalRecTime">0:00</span></span>
+    <button data-nav="admin" data-i18n="navAdmin">Admin</button></span>
     <button id="langBtn" class="lang-btn" aria-label="Switch language">తెలుగు</button>
   </nav>
 </header>
@@ -64,26 +63,24 @@
 
     <div class="card sensor-card" id="sensorCard">
       <div class="row between wrap-row">
-        <h3 style="margin:0">📹 <span data-i18n="sensorTitle">Gate sensor camera</span></h3>
+        <h3 style="margin:0">📷 <span data-i18n="sensorTitle">Gate sensor camera</span></h3>
         <span id="sensorStateBadge" class="badge exited">Sensor off</span>
       </div>
       <div class="sensor-grid">
         <div class="cam-frame sensor-frame">
           <video id="sensorVideo" playsinline muted></video>
-          <div id="sensorRec" class="rec-overlay hidden">● REC <span id="sensorRecTime">0:00</span></div>
-          <div id="sensorIdleMsg" class="sensor-idle-msg">Sensor watching — no person, not recording</div>
+          <div id="sensorIdleMsg" class="sensor-idle-msg">Sensor watching — photo capture only, no video recording</div>
         </div>
         <div>
-          <p id="sensorStatus" class="muted" role="status">Camera-motion sensor (virtual PIR): video records only when a person is detected in front of the gate. Empty scene = no recording.</p>
+          <p id="sensorStatus" class="muted" role="status">Camera-motion sensor (virtual PIR): detects a person and captures a photo only. No video is recorded.</p>
           <label class="muted" style="font-size:.85rem">Motion level</label>
           <div class="motion-meter"><div id="motionFill"></div></div>
           <p class="muted" id="sensorMeta" style="font-size:.88rem"></p>
           <div class="row gap wrap-row">
             <button id="sensorStartBtn" class="btn btn-teal" type="button">▶ Start sensor</button>
             <button id="sensorStopBtn" class="btn btn-ghost hidden" type="button">Stop sensor</button>
-            <button id="sensorManualBtn" class="btn btn-amber" type="button" disabled>● Record manually</button>
           </div>
-          <p class="privacy-note" style="text-align:left">🔒 Recording is for gate security. Clips are visible only to the admin and auto-delete after the retention period set in Admin → Settings.</p>
+          <p class="privacy-note" style="text-align:left">🔒 Photo capture only for gate security — no video recording. Photos are visible only to the admin/resident for approval and deleted after 30 days.</p>
         </div>
       </div>
     </div>
@@ -99,7 +96,7 @@
         <button class="btn btn-amber" type="submit" data-i18n="usePass">Use pass</button>
       </form>
     </div>
-    <p class="privacy-note" data-i18n="privacyNote">🔒 Your photo is taken for gate security. ID-card photos and voice notes are visible only to the admin and are deleted after 30 days.</p>
+    <p class="privacy-note" data-i18n="privacyNote">🔒 Your photo is taken for gate security. No video is recorded. ID-card photos are visible only to the admin and are deleted after 30 days.</p>
   </section>
 
   <!-- ENTRY FLOW -->
@@ -131,13 +128,17 @@
       <form id="detailsForm" class="card details-grid">
         <h3 data-i18n="checkDetails">Check your details</h3>
         <label><span data-i18n="fName">Full name</span><input id="fName" required autocomplete="name"></label>
-        <label><span data-i18n="fFlat">Flat number</span><select id="fFlat" required></select></label>
-        <label><span data-i18n="fPhone">Phone (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="For record / contact only"></label>
-        <label><span data-i18n="fVehicle">Vehicle number (if any)</span><input id="fVehicle" placeholder="TS09AB1234"></label>
+        <label><span data-i18n="fFlat">Flat / room number</span><select id="fFlat" required></select></label>
         <label class="wide"><span data-i18n="fReason">Reason for visit</span><input id="fReason" required placeholder="Visiting friend / parcel delivery / AC repair"></label>
+        <label><span>Category</span><select id="fCategory">
+          <option value="visitor">Visitor</option><option value="delivery">Delivery partner</option>
+          <option value="service">Service</option><option value="cab">Cab / Vehicle</option>
+          <option value="flat-owner">Flat owner</option></select></label>
+        <label><span data-i18n="fPhone">Mobile number (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="For record / contact only"></label>
+        <label><span data-i18n="fVehicle">Vehicle number (if any)</span><input id="fVehicle" placeholder="TS09AB1234"></label>
         <label class="wide hidden" id="residentPinBox"><span>Resident PIN (flat owner entry)</span><input id="fResidentPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Your resident PIN"></label>
         <p id="detailsError" class="error wide" role="alert"></p>
-        <div class="wide row end"><button class="btn btn-amber big" type="submit"><span data-i18n="continuePhoto">Continue</span> →</button></div>
+        <div class="wide row end"><button class="btn btn-amber big" type="submit"><span data-i18n="continuePhoto">Submit automatically</span> →</button></div>
       </form>
     </div>
 
@@ -169,16 +170,6 @@
               <button id="captureIdBtn" class="btn btn-teal" disabled data-i18n="captureId">Capture ID card</button>
               <label class="btn btn-ghost file-btn"><span data-i18n="uploadId">Upload ID</span><input id="idUpload" type="file" accept="image/*" capture="environment" hidden></label>
             </div>
-          </div>
-          <div class="card" id="audioBox">
-            <h3 data-i18n="voiceNote">Voice note (5 seconds)</h3>
-            <p class="muted" data-i18n="voiceHint">Say your name and why you came. You are being recorded for gate security.</p>
-            <div class="level-bars" id="levelBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="row gap wrap-row">
-              <button id="recordBtn" class="btn btn-teal">● <span data-i18n="record">Record</span></button>
-              <audio id="audioPreview" controls class="hidden"></audio>
-            </div>
-            <p id="audioStatus" class="muted" role="status"></p>
           </div>
         </div>
       </div>
@@ -325,7 +316,6 @@
           <button data-atab="flats">Flats</button>
           <button data-atab="history">History</button>
           <button data-atab="reports">Reports</button>
-          <button data-atab="videos">🎥 Video Clips</button>
           <button data-atab="blocked">Blocked</button>
           <button data-atab="settings">Settings</button>
         </div>
@@ -376,18 +366,6 @@
         <button class="btn btn-ghost" data-report-days="30">Last 30 days</button></div>
         <div id="reportBox"></div>
       </div>
-
-      <div id="atab-videos" class="atab hidden">
-        <div class="card">
-          <div class="row between wrap-row">
-            <h3 style="margin:0">🎥 Sensor video clips (admin only)</h3>
-            <button class="btn btn-ghost" id="clipsRefreshBtn" type="button">Refresh</button>
-          </div>
-          <p class="muted" id="clipsUsage">Clips are stored in this browser (IndexedDB). Recording starts only when the sensor detects a person.</p>
-          <div id="clipList"></div>
-        </div>
-      </div>
-
       <div id="atab-blocked" class="atab hidden">
         <div class="grid-2">
           <form id="blockedForm" class="card stack">
@@ -407,23 +385,16 @@
           <label class="check"><input type="checkbox" id="setAdminCanApprove"> Admin can approve if flat owner is unavailable (recorded as approver = admin; default off — only the flat owner approves)</label>
           <label class="check"><input type="checkbox" id="setIdVisitor"> ID card photo required — Visitor &amp; Service Staff</label>
           <label class="check"><input type="checkbox" id="setIdDelivery"> ID card photo required — Delivery &amp; Cab</label>
-          <label class="check"><input type="checkbox" id="setAudio"> Voice note recording</label>
           <label>Flat-owner permission timeout (seconds)
             <select id="setApprovalTimeout"><option value="60">60</option><option value="120">120</option><option value="300">300</option></select></label>
           <p class="muted">🔒 If the flat owner does not respond in time, entry is <strong>declined</strong> ("Declined. Your permission is rejected.") — there is no auto-allow.</p>
           <hr>
-          <h4 style="margin:.2rem 0">📹 Gate sensor &amp; video recording</h4>
-          <label class="check"><input type="checkbox" id="setSensor"> Sensor-triggered recording enabled (record only when a person is detected)</label>
+          <h4 style="margin:.2rem 0">📷 Gate sensor (photo capture only — no video recording)</h4>
+          <label class="check"><input type="checkbox" id="setSensor"> Sensor person detection enabled (photo capture only, no video recording)</label>
           <label>Sensor sensitivity
             <select id="setSensitivity"><option value="low">Low (less sensitive)</option><option value="medium">Medium</option><option value="high">High (more sensitive)</option></select></label>
-          <label>Stop recording after no person/motion for (seconds)
+          <label>Person-left / re-arm after no person/motion for (seconds)
             <select id="setStopSeconds"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option></select></label>
-          <label>Maximum clip length (seconds)
-            <select id="setMaxClip"><option value="60">60</option><option value="120">120</option><option value="300">300</option></select></label>
-          <label>When to record
-            <select id="setRecordMode"><option value="always">Always watch at gate (record any person)</option><option value="entry">Only during an entry flow</option></select></label>
-          <label>Delete video clips older than (days)
-            <select id="setClipRetention"><option value="7">7</option><option value="30">30</option><option value="90">90</option></select></label>
           <hr>
           <h4 style="margin:.2rem 0">🎙️ Hands-free automatic voice</h4>
           <label class="check"><input type="checkbox" id="setAutoVoice"> Automatic voice conversation when a person arrives at the gate</label>
@@ -453,8 +424,7 @@
   <div class="hf-shell">
     <div class="hf-head">
       <div><strong>GateBook</strong><span id="hfStageLabel">Hands-free voice entry</span></div>
-      <div class="row gap">
-        <span id="hfRec" class="rec-badge hidden">● REC <span id="hfRecTime">0:00</span></span>
+      <div class="row gap"></span>
         <button id="hfLangBtn" class="lang-btn" type="button">తెలుగు</button>
         <button id="hfCancelBtn" class="btn btn-danger big" type="button">✕ Cancel</button>
       </div>
@@ -509,7 +479,7 @@
   </div>
 </div>
 <div id="toast" class="toast hidden" role="status"></div>
-<footer class="footer"><span>GateBook — Smart Apartment Gate</span><span data-i18n="footerNote">Photos &amp; voice notes auto-delete after 30 days.</span></footer>
+<footer class="footer"><span>GateBook — Smart Apartment Gate</span><span data-i18n="footerNote">Photos auto-delete after 30 days. No video recording.</span></footer>
 <script src="app.js"></script>
 </body>
 </html>

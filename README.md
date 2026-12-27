@@ -1,12 +1,12 @@
 # GateBook — Smart Apartment Gate
 
 A unique apartment gate visitor app built around a different idea:
-**a person arrives and the gate itself starts talking** — it captures
-the photo, starts sensor video, asks by voice who they are, listens to
-the answers, asks the flat owner for permission, issues an **entry
-pass**, and saves everything —
-plus a **gate sensor camera that records video only when a person is
-present** and never records an empty gate.
+**a person arrives and the gate itself starts talking** — it
+automatically captures their photo, asks by voice whether they want to
+come inside, go outside, or are an apartment owner, listens to the
+answers, submits the details automatically, asks the flat owner for
+permission, and issues an **entry pass**. **No video recording** — the
+camera is used only for person detection, photo/ID capture and QR scan.
 
 Plain HTML/CSS/JS, zero build step, deployable on Vercel as a static site.
 QR generation/scanning use small CDN libraries (qrcodejs, jsQR) with a
@@ -23,35 +23,37 @@ recommended**, and speech recognition needs internet.
 
 When a person comes to the gate, with **no tapping**:
 
-1. **Capture first** — the sensor detects the person (~1s sustained),
-   starts sensor video recording (red ● REC) and **automatically
-   captures the person's photo before asking anything**: it samples up
-   to ~2s for a stable/face frame, shows the captured photo with a
-   spoken **"Photo captured"**, and saves the entry draft with the
-   photo, timestamp and video-clip link. If the frame is unclear it
-   says *"Please look at the camera"* and retries up to 3 times, then
-   offers manual capture/upload fallback. Only after capture (or the
-   fallback) does it ask the remaining details. If the person leaves
-   before capture completes, an **abandoned** attempt is saved with
-   timestamp/video clip and it returns to watching — no entry is
-   granted. An empty gate is never recorded.
-2. **The app asks first, by voice:** *"Are you coming in as a visitor,
-   are you a flat owner, are you going out, or is it delivery or
-   service?"* (Telugu: *"మీరు లోపలికి వస్తున్న సందర్శకులా, ఫ్లాట్
-   యజమానులా, బయటకు వెళ్తున్నారా, లేదా డెలివరీ లేదా సర్వీసా?"*)
-   Big option cards on screen mirror the question for touch fallback.
-   English, Telugu-roman ("vastunnanu", "nenu owner", "bayataki
-   veltunnanu", "parcel") and Telugu script answers are understood.
-   An unclear answer repeats the question once, then offers touch/type.
+1. **Capture first** — the sensor detects the person (~1s sustained)
+   and **automatically captures the person's photo before asking
+   anything** (no video recording): it samples up to ~2s for a
+   stable/face frame, shows the captured photo with a spoken
+   **"Photo captured"**, and saves the entry draft with the photo and
+   timestamp. If the frame is unclear it says *"Please look at the
+   camera"* and retries up to 3 times, then offers manual
+   capture/upload fallback. Only after capture (or the fallback) does
+   it ask the remaining details. If the person leaves before capture
+   completes, an **abandoned** attempt is saved and it returns to
+   watching — no entry is granted.
+2. **The app asks first, by voice:** *"Do you want to come inside the
+   apartment, go outside, or are you an apartment owner? You can also
+   say delivery partner or service."* (Telugu: *"మీరు అపార్ట్‌మెంట్
+   లోపలికి రావాలనుకుంటున్నారా, బయటకు వెళ్ళాలనుకుంటున్నారా, లేదా మీరు
+   ఈ అపార్ట్‌మెంట్ ఓనరా?"*) Big option cards mirror the question for
+   touch fallback. English, Telugu-roman and Telugu script answers
+   are understood. An unclear answer repeats the question once, then
+   offers touch/type.
 3. **Branch by answer:**
-   - **Visitor coming in** — asks name, phone number (record/contact
-     only), then *"Which flat or room are you going to?"*, then
-     *"Why have you come?"*, confirms the summary aloud (yes/no,
-     correction by field), ID-card photo if required, **flat-owner
-     permission**, then announces **"Accepted. Please go inside."**
-     on approval or **"Declined. Your permission is rejected."** if
-     permission is not given, and issues the **QR entry pass** on
-     approval.
+   - **Visitor coming in** — asks in exact order: **1) name,
+     2) which room/flat they are going to, 3) reason why they came,
+     4) category confirmation** (visitor / delivery partner / service
+     / cab — a delivery-sounding reason is hinted automatically),
+     **5) mobile number** (record/contact only). After the mobile
+     answer the **details submit automatically** — no submit tap —
+     and it announces *"Details submitted automatically. Asking flat
+     owner permission."* Then ID-card photo if required,
+     **flat-owner permission**, **"Accepted. Please go inside."** on
+     approval or **"Declined. Your permission is rejected."** if
+     permission is not given, and the **QR entry pass** on approval.
    - **Flat owner coming in** — asks name and flat number, verifies
      resident **PIN** by voice, logs a resident entry and shows their
      entry pass
@@ -62,12 +64,12 @@ When a person comes to the gate, with **no tapping**:
      camera; the original entry is closed and an exit record
      (`direction=out`, exit time + duration) is saved with a voice
      goodbye. Flat owners verify their resident PIN and their exit is logged.
-   - **Delivery / service** — name, phone (record only), flat/room,
-     reason or company, **mandatory flat-owner permission**, QR
-     entry pass, save.
+   - **Delivery partner / service** — name, room/flat, reason or
+     company, category confirmation, mobile number, **automatic
+     submit**, **mandatory flat-owner permission**, QR entry pass.
 4. **All data is maintained** on every record: category
    (visitor/flat-owner/delivery/service), direction (in/out), captured
-   photo, ID photo, linked video clip, the **full voice Q&A
+   photo, ID photo, the **full voice Q&A
    transcript** with timestamps, name, phone, flat/room, reason,
    approval result, entry-pass status, entry/exit timestamps and
    duration. The entry is saved as a draft from the first answer and
@@ -110,12 +112,13 @@ checks, and entry depends on flat-owner permission.
    (English or Telugu-roman style). Speech recognition (`en-IN` /
    `te-IN`) plus a typed box; name, flat, phone, vehicle number and
    reason keywords are parsed into editable fields for correction.
-3. **ID photo / voice note** — live camera preview, 3-second countdown capture, retake,
-   upload fallback, or the photo auto-captured by the gate sensor.
-   Optional ID-card photo (admin setting; default ON for
-   Visitor/Service, OFF for Delivery/Cab) with an Aadhaar masking
-   warning. Optional 5-second voice note. Photos are compressed in
-   the browser.
+3. **Details + automatic submit** — fields in order: name,
+   room/flat, reason, category (visitor / delivery partner / service /
+   cab / flat owner), mobile number. When the details are valid they
+   **submit automatically**; only an ID-card photo (admin setting;
+   default ON for Visitor/Service, OFF for Delivery/Cab, Aadhaar
+   masking warning) is captured first when required, then submission
+   happens by itself. Photos are compressed in the browser.
 4. **Mandatory flat-owner permission** — whoever comes (visitor,
    delivery, cab, service — every non-resident mode), entry is granted
    **only if the flat owner approves**. There are no bypasses: the
@@ -166,50 +169,39 @@ checks, and entry depends on flat-owner permission.
    the owner show **active / used / expired** status in the resident
    view.
 
-## Sensor-triggered video recording
+## Gate sensor — person detection + photo capture only
 
 The gate home screen has a **gate sensor camera** panel. It is a
-camera-motion sensor (a "virtual PIR"): frame differencing on the
-camera feed detects motion, and the browser FaceDetector API confirms a
-face when available.
+camera-motion sensor (a "virtual PIR"): frame differencing detects
+motion, and the browser FaceDetector API confirms a face when
+available. **There is no video recording** — the camera is used only
+to detect a person, capture their photo, capture an ID photo, and
+scan QR passes. The voice conversation transcript is the record.
 
-State machine: `idle → detected → recording → cooldown → idle`
+State machine: `idle → detected → present → cooldown → idle`
 
-- **Idle (no person): NOT recording.** The screen shows
-  "Sensor watching — no person, not recording" with a live motion meter.
-- **Person comes:** motion/face sustained ~1 second starts video
-  recording automatically — red ● REC indicator with elapsed timer and
-  a "Recording for gate security" privacy notice. A face photo is
-  auto-captured from the sensor frame for the entry flow.
-- **Person leaves:** after no person/motion for the admin-set seconds
-  (default 10s), recording stops by itself and the clip is saved.
-  Clips also stop at the max length (default 120s) and a new clip
-  starts if the person is still there.
-- **Manual override:** gate operator can start/stop recording manually.
+- **Idle (no person):** screen shows "Sensor watching — photo
+  capture only, no video recording" with a live motion meter.
+- **Person comes:** motion/face sustained ~1 second captures the
+  person's photo automatically and starts the voice flow.
+- **Person leaves:** after no person/motion for the admin-set
+  seconds (default 10s) it returns to watching and re-arms.
 - **Settings (Admin → Settings):** sensor on/off, sensitivity
-  (Low/Medium/High), stop-after-no-motion seconds, max clip length,
-  record always-watch vs only during an entry flow, clip retention
-  days (default 30, then auto-delete).
-- **Clips** are stored as blobs in **IndexedDB** (too big for
-  localStorage) with metadata linked to the visit created during the
-  recording. Admin → **🎥 Video Clips** lists time, duration, trigger
-  (motion/face/manual/PIR), linked visitor/flat, storage usage, and
-  play / download / delete. Only the admin can view clips. If the
-  camera or MediaRecorder is unavailable, entry still works without
-  video and the screen says so.
+  (Low/Medium/High), person-left/re-arm seconds.
 
 ### Real PIR sensor option
 
 A physical PIR sensor (e.g. HC-SR501 with an ESP32) can drive the same
-state machine through the bridge exposed in `app.js`:
+detection state machine through the bridge exposed in `app.js`:
 
 ```js
 window.GateBookSensor.personDetected("pir");   // one trigger pulse
 window.GateBookSensor.setPersonPresent(true);  // held presence signal
 window.GateBookSensor.setPersonPresent(false);
-window.GateBookSensor.state();                 // idle/detected/recording/cooldown
+window.GateBookSensor.state();                 // idle/detected/present/cooldown
 ```
 
+It triggers photo capture + the voice flow, never video recording.
 Wire the PIR output to the ESP32, then either (a) serve a tiny bridge
 page from the ESP32 that calls these functions via Web Bluetooth /
 Web Serial from the gate tablet, or (b) in production, have the ESP32
@@ -232,22 +224,21 @@ reliability in low light.
 - **Admin** — first-run setup creates the admin PIN (no demo
   credentials anywhere in the UI; stored hashed). Dashboard stats,
   flats CRUD with PIN generation/reset, visitor history with filters
-  and CSV export (including entry-pass status and linked clips), full
-  visitor record (ID card, voice note and video clips are
-  admin-only), 🎥 Video Clips, blocked numbers, settings (hands-free
+  and CSV export (including entry-pass status), full
+  visitor record (ID card is admin-only), blocked numbers, settings (hands-free
   auto-voice, question wait, greeting text,
   owner-permission timeout (timeout always declines),
-  admin-can-approve toggle (default off), sensor + recording, ID rules,
-  overstay, audio, language), reports (visitors per day 7/30 days,
+  admin-can-approve toggle (default off), sensor detection, ID rules,
+  overstay, language), reports (visitors per day 7/30 days,
   arrival hours, top flats, reasons, average + longest stay), and full data
-  reset (also clears video clips).
-- **Privacy** — ID-card photos, voice notes and video clips
-  auto-delete after the retention period (default 30 days).
+  reset.
+- **Privacy** — no video recording. ID-card photos auto-delete
+  after 30 days.
   English/Telugu toggle covers the main gate screens.
 
 ## Run locally
 
-Camera, microphone and sensor recording need a secure context:
+Camera, microphone and sensor need a secure context:
 `https://` or `http://localhost`.
 
 ```bash
@@ -261,9 +252,8 @@ Admin → Flats reset the resident PINs for the sample flats
 (101, 202, 402), add resident phone numbers (record/contact), or
 add your real flats. Share each resident PIN privately —
 it is shown only once. On the gate screen, tap **🎙️ Enable hands-free voice** (one time)
-and allow camera + microphone; walk in front of the camera to see
-recording start, then step away and watch it stop and save the clip
-under Admin → 🎥 Video Clips.
+and allow camera + microphone; walk in front of the camera — your
+photo is captured automatically and GateBook starts asking by voice.
 
 ## Deploy on Vercel
 
@@ -277,13 +267,12 @@ under Admin → 🎥 Video Clips.
 ## Honest production limits
 
 This build is a **single-device demo database**: flats, visits, photos
-and PIN hashes live in the browser's `localStorage`, video clips in
-**IndexedDB**, all on the gate device. That means:
+and PIN hashes live in the browser's `localStorage` on the gate
+device. That means:
 
 - Resident approvals work only in the same browser profile
   (e.g. a second tab), not on the resident's own phone.
-- Clearing browser data deletes all records and clips; storage is
-  limited (video especially — check Admin → 🎥 Video Clips usage).
+- Clearing browser data deletes all records; storage is limited.
 - PINs are hashed, but anyone with the unlocked device can open
   browser storage. This is not real server-side authentication.
 - The motion sensor can false-trigger (shadows, fans, headlights) or
@@ -293,9 +282,9 @@ and PIN hashes live in the browser's `localStorage`, video clips in
   verify it is genuine.
 
 **Going to production** needs a small backend: Postgres (e.g. Neon /
-Supabase) for flats/visits/passes/clip metadata, server-side auth with
+Supabase) for flats/visits/passes, server-side auth with
 hashed passwords and signed sessions, object storage
-(S3/Cloudinary) for photos, audio and video clips with signed URLs,
+(S3/Cloudinary) for photos with signed URLs,
 and push/WhatsApp notifications for owner permission. Placeholder
 environment variables are in `.env.example` — never commit real
 secrets.

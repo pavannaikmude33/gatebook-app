@@ -1,9 +1,9 @@
 "use strict";
 /* GateBook — Smart Apartment Gate (entry pass system)
-   Person arrives -> photo capture + sensor video/audio recording ->
-   voice details -> flat-owner permission -> QR entry pass issued.
-   Phone numbers are recorded for contact / blocked-number checks only.
-   Single-device demo database in localStorage/IndexedDB; see README. */
+   Person arrives -> automatic photo capture (no video recording) ->
+   voice direction + details -> automatic submit -> flat-owner permission
+   -> QR entry pass issued. Phone is for record / blocked checks only.
+   Single-device demo database in localStorage; see README. */
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -20,18 +20,17 @@ const I18N = {
     mCab:"Cab / Vehicle", mCabSub:"Pickup or drop", mService:"Service Staff", mServiceSub:"Repair, maid, plumber",
     mResident:"Resident In / Out", mResidentSub:"I live here", mExit:"Exit with QR / Code", mExitSub:"Show your entry pass",
     havePass:"Have a guest pass code?", havePassSub:"Enter the 6-digit code the flat owner sent you. No waiting for approval.",
-    usePass:"Use pass", privacyNote:"🔒 Your photo is taken for gate security. ID-card photos and voice notes are visible only to the admin and are deleted after 30 days.",
+    usePass:"Use pass", privacyNote:"🔒 Your photo is taken for gate security. No video is recorded. ID-card photos are visible only to the admin and are deleted after 30 days.",
     back:"Back", stSpeak:"Speak", stPhoto:"Photo", stApproval:"Approval", stPass:"Entry Pass",
     speakTitle:"say it in one sentence", speakHint:"Example: “My name is Ravi, going to flat 402, phone 9876543210, came to deliver a parcel.”",
     sentenceLabel:"Your sentence (speak or type)", fillDetails:"Fill my details", hearPrompt:"Hear prompt",
-    checkDetails:"Check your details", fName:"Full name", fFlat:"Flat number", fPhone:"Phone (10 digits)",
+    checkDetails:"Check your details", fName:"Full name", fFlat:"Flat / room number", fPhone:"Mobile number (10 digits)",
     fVehicle:"Vehicle number (if any)", fReason:"Reason for visit", continuePhoto:"Continue to photo",
     photoTitle:"Photo time", facePhoto:"Your photo", startCamera:"Start camera", takePhoto:"Take photo", retake:"Retake",
     uploadPhoto:"Upload instead", idPhoto:"ID card photo",
     idHint:"Hold your ID card in front of the camera. If it is Aadhaar, cover the first 8 digits with your fingers.",
     idGuideText:"Hold ID card inside this box", captureId:"Capture ID card", uploadId:"Upload ID",
-    voiceNote:"Voice note (5 seconds)", voiceHint:"Say your name and why you came. You are being recorded for gate security.",
-    record:"Record", requestEntry:"Request entry", waitingTitle:"Waiting for flat owner approval…",
+    requestEntry:"Request entry", waitingTitle:"Waiting for flat owner approval…",
     waitingHint:"Please wait at the gate. This screen updates automatically.", cancelWait:"Cancel and go back",
     exitTitle:"Exit — show your QR pass", scanQr:"Scan QR with camera", stop:"Stop", orTypeCode:"Or type your pass code",
     exitHint:"Pass code from your entry screen, or the last 4 digits of your phone number.",
@@ -41,7 +40,7 @@ const I18N = {
     resPin:"Resident PIN", login:"Login", logout:"Logout", waitingApprovals:"Waiting for your approval",
     guestPass:"Guest pass", guestPassHint:"Expecting someone? Make a one-time code and send it to them.",
     validFor:"Valid for", createPass:"Create pass code", todayVisitors:"Today's visitors to your flat",
-    footerNote:"Photos, voice notes & video clips auto-delete after the retention period.",
+    footerNote:"Photos auto-delete after 30 days. No video recording.",
     sensorTitle:"Gate sensor camera" },
   te: { tagline:"స్మార్ట్ అపార్ట్‌మెంట్ గేట్", navGate:"గేట్", navInside:"లోపల ఉన్నవారు", navResident:"నివాసి", navAdmin:"అడ్మిన్",
     heroEyebrow:"ఒక వాక్యం. ఒక ఫోటో. ఒక QR పాస్.", heroTitle:"గేట్‌కు స్వాగతం",
@@ -50,7 +49,7 @@ const I18N = {
     mCab:"క్యాబ్ / వాహనం", mCabSub:"పికప్ లేదా డ్రాప్", mService:"సర్వీస్ సిబ్బంది", mServiceSub:"రిపేర్, పనిమనిషి, ప్లంబర్",
     mResident:"నివాసి లోపలికి / బయటకు", mResidentSub:"నేను ఇక్కడే ఉంటాను", mExit:"QR / కోడ్‌తో బయటకు", mExitSub:"మీ ఎంట్రీ పాస్ చూపించండి",
     havePass:"గెస్ట్ పాస్ కోడ్ ఉందా?", havePassSub:"ఫ్లాట్ యజమాని పంపిన 6 అంకెల కోడ్ ఇవ్వండి. ఆమోదం కోసం వేచి ఉండక్కర్లేదు.",
-    usePass:"పాస్ వాడండి", privacyNote:"🔒 మీ ఫోటో గేట్ భద్రత కోసం తీస్తారు. ID కార్డు ఫోటోలు, వాయిస్ నోట్లు అడ్మిన్ మాత్రమే చూస్తారు, 30 రోజుల తర్వాత తొలగిస్తారు.",
+    usePass:"పాస్ వాడండి", privacyNote:"🔒 మీ ఫోటో గేట్ భద్రత కోసం తీస్తారు. వీడియో రికార్డ్ కాదు. ID కార్డు ఫోటోలు అడ్మిన్ మాత్రమే చూస్తారు, 30 రోజుల తర్వాత తొలగిస్తారు.",
     back:"వెనుకకు", stSpeak:"చెప్పండి", stPhoto:"ఫోటో", stApproval:"ఆమోదం", stPass:"ఎంట్రీ పాస్",
     speakTitle:"ఒక వాక్యంలో చెప్పండి", speakHint:"ఉదాహరణ: “నా పేరు రవి, 402 ఫ్లాట్‌కు వచ్చాను, ఫోన్ 9876543210, పార్సెల్ ఇవ్వడానికి.”",
     sentenceLabel:"మీ వాక్యం (మాట్లాడండి లేదా టైప్ చేయండి)", fillDetails:"నా వివరాలు నింపండి", hearPrompt:"వినండి",
@@ -60,8 +59,7 @@ const I18N = {
     uploadPhoto:"అప్‌లోడ్ చేయండి", idPhoto:"ID కార్డు ఫోటో",
     idHint:"ID కార్డును కెమెరా ముందు పట్టుకోండి. ఆధార్ అయితే మొదటి 8 అంకెలను వేళ్ళతో కప్పండి.",
     idGuideText:"ID కార్డును ఈ బాక్స్‌లో పట్టుకోండి", captureId:"ID కార్డు ఫోటో తీయండి", uploadId:"ID అప్‌లోడ్",
-    voiceNote:"వాయిస్ నోట్ (5 సెకన్లు)", voiceHint:"మీ పేరు, ఎందుకు వచ్చారో చెప్పండి. గేట్ భద్రత కోసం రికార్డ్ అవుతోంది.",
-    record:"రికార్డ్", requestEntry:"ఎంట్రీ అడగండి", waitingTitle:"ఫ్లాట్ యజమాని ఆమోదం కోసం వేచి ఉంది…",
+    requestEntry:"ఎంట్రీ అడగండి", waitingTitle:"ఫ్లాట్ యజమాని ఆమోదం కోసం వేచి ఉంది…",
     waitingHint:"గేట్ దగ్గర వేచి ఉండండి. ఈ స్క్రీన్ ఆటోమేటిక్‌గా మారుతుంది.", cancelWait:"రద్దు చేసి వెనుకకు",
     exitTitle:"బయటకు — మీ QR పాస్ చూపించండి", scanQr:"కెమెరాతో QR స్కాన్ చేయండి", stop:"ఆపండి", orTypeCode:"లేదా పాస్ కోడ్ టైప్ చేయండి",
     exitHint:"ఎంట్రీ స్క్రీన్‌లో వచ్చిన పాస్ కోడ్, లేదా మీ ఫోన్ చివరి 4 అంకెలు.",
@@ -71,7 +69,7 @@ const I18N = {
     resPin:"నివాసి PIN", login:"లాగిన్", logout:"లాగౌట్", waitingApprovals:"మీ ఆమోదం కోసం వేచి ఉన్నవారు",
     guestPass:"గెస్ట్ పాస్", guestPassHint:"ఎవరైనా వస్తున్నారా? ఒకసారి వాడే కోడ్ చేసి వారికి పంపండి.",
     validFor:"చెల్లుబాటు", createPass:"పాస్ కోడ్ చేయండి", todayVisitors:"ఈరోజు మీ ఫ్లాట్‌కు వచ్చినవారు",
-    footerNote:"ఫోటోలు, వాయిస్ నోట్లు & వీడియో క్లిప్‌లు నిలుపుదల కాలం తర్వాత తొలగుతాయి.",
+    footerNote:"ఫోటోలు 30 రోజుల తర్వాత తొలగుతాయి. వీడియో రికార్డ్ కాదు.",
     sensorTitle:"గేట్ సెన్సార్ కెమెరా" }
 };
 let lang = "en";
@@ -91,11 +89,10 @@ function seedDB() {
       { id: uid(), flat: "202", resident: "Sample Resident 202", phone: "", pinHash: null },
       { id: uid(), flat: "402", resident: "Sample Resident 402", phone: "", pinHash: null }
     ],
-    visits: [], passes: [], blocked: [], clips: [],
-    settings: { approval: true, idVisitor: true, idDelivery: false, audio: true, overstay: 8, lang: "en",
+    visits: [], passes: [], blocked: [],
+    settings: { approval: true, idVisitor: true, idDelivery: false, overstay: 8, lang: "en",
       approvalTimeout: 120, timeoutAction: "deny", adminCanApprove: false,
-      sensor: true, sensitivity: "medium", stopSeconds: 10, maxClip: 120,
-      recordMode: "always", clipRetention: 30,
+      sensor: true, sensitivity: "medium", stopSeconds: 10,
       autoVoice: true, handsFreeEnabled: false, hfTimeout: 8, greetingText: "" }
   };
 }
@@ -118,11 +115,15 @@ function loadDB() {
   delete db.settings.otpRequired; // entry-pass version: no phone-code step
   db.visits.forEach((v) => { delete v.otpVerified; delete v.otpPhone;
     if (!v.passStatus) v.passStatus = passStatusFor(v); });
-  db.clips = db.clips || [];
+  // Video recording removed: delete legacy clip metadata/settings/audio.
+  delete db.clips;
+  ["audio","maxClip","recordMode","clipRetention"].forEach((k) => delete db.settings[k]);
+  db.visits.forEach((v) => { delete v.clipIds; delete v.audio; });
+  try { indexedDB.deleteDatabase("gatebook_clips_v1"); } catch {}
   db.flats.forEach((f) => { f.prefs = { dnd: false, ...(f.prefs || {}) }; f.prefs.autoDelivery = false; });
-  // privacy: strip ID photos / audio older than 30 days
+  // privacy: strip ID photos older than 30 days
   const cutoff = Date.now() - 30 * DAY;
-  db.visits.forEach((v) => { if (v.createdAt < cutoff) { v.idPhoto = ""; v.audio = ""; } });
+  db.visits.forEach((v) => { if (v.createdAt < cutoff) { v.idPhoto = ""; } });
   lang = db.settings.lang || "en";
   saveDB();
 }
@@ -352,7 +353,7 @@ function parseSentence(text) {
 
 
 /* ---------- entry flow state ---------- */
-let entry = null; // {mode, photo, idPhoto, audio, guestPass}
+let entry = null; // {mode, photo, idPhoto, guestPass}
 let camStream = null, camTarget = "face", waitTimer = null;
 
 function fillFlatSelects() {
@@ -389,22 +390,24 @@ function saveManualDraft(status = "incomplete") {
     phone: $("#fPhone")?.value || "", vehicle: $("#fVehicle")?.value.trim().toUpperCase() || "",
     reason: $("#fReason")?.value.trim() || "",
     photo: entry.photo || "", photoCapturedAt: entry.photoCapturedAt || null,
-    idPhoto: entry.idPhoto || "", audio: entry.audio || "",
+    idPhoto: entry.idPhoto || "",
     status, denyReason: status === "abandoned" ? (entry.abandonReason || "person-left") : "",
     guestPass: !!entry.guestPass, passStatus: status === "denied" ? "rejected" : status === "abandoned" ? "expired" : "pending", handsFree: false,
-    transcript: [], clipIds: entry.clipId ? [entry.clipId] : [],
+    transcript: [],
     approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: null, exitAt: null
   };
   db.visits = [draft, ...db.visits.filter((v) => v.id !== draft.id)];
   saveDB();
 }
 function startEntry(mode, guestPass = null) {
-  entry = { mode, photo: "", idPhoto: "", audio: "", guestPass, clipId: null,
+  entry = { mode, photo: "", idPhoto: "", guestPass,
     detailsDone: false, photoFallback: false, photoCapturedAt: null,
     draftVisitId: uid(), draftCode: genPassCode(), draftCreatedAt: Date.now() };
   $("#entryModeTitle").textContent = t("m" + mode) || mode;
   $("#sentenceInput").value = ""; $("#micStatus").textContent = "";
   ["fName", "fPhone", "fVehicle", "fReason", "fResidentPin"].forEach((id) => $("#" + id).value = "");
+  entry.category = categoryForMode(mode); entry.direction = "in";
+  $("#fCategory").value = entry.category;
   $("#residentPinBox").classList.toggle("hidden", mode !== "Resident");
   $("#detailsError").textContent = ""; $("#photoError").textContent = "";
   if (guestPass) $("#fFlat").value = guestPass.flat;
@@ -435,6 +438,8 @@ $("#parseBtn").addEventListener("click", () => {
   if (parsed.phone) $("#fPhone").value = parsed.phone;
   if (parsed.vehicle) $("#fVehicle").value = parsed.vehicle;
   if (parsed.reason) $("#fReason").value = parsed.reason;
+  const hintedCat = parseCategory($("#sentenceInput").value, "");
+  if (hintedCat && entry.mode !== "Resident") $("#fCategory").value = hintedCat;
   if (parsed.flat) {
     const match = db.flats.find((f) => f.flat.toUpperCase() === parsed.flat);
     if (match) $("#fFlat").value = match.flat;
@@ -443,8 +448,8 @@ $("#parseBtn").addEventListener("click", () => {
   toast(lang === "te" ? "వివరాలు నింపాను — సరిచూడండి." : "Details filled — please check them.");
 });
 $("#speakPromptBtn").addEventListener("click", () =>
-  speak(lang === "te" ? "మీ పేరు, ఫ్లాట్ నంబర్, ఫోన్ నంబర్, ఎందుకు వచ్చారో చెప్పండి."
-                      : "Say your name, flat number, phone number, and why you came."));
+  speak(lang === "te" ? "మీ పేరు, ఏ రూమ్ లేదా ఫ్లాట్‌కు వెళ్తున్నారు, ఎందుకు వచ్చారు, మీరు సందర్శకులా డెలివరీ పార్ట్‌నరా, మీ మొబైల్ నంబర్ చెప్పండి."
+                      : "Say your name, which room or flat you are going to, why you came, whether you are a visitor or delivery partner, and your mobile number."));
 
 /* speech recognition */
 let recognizer = null;
@@ -471,11 +476,23 @@ $("#micBtn").addEventListener("click", () => {
   recognizer.start();
 });
 
+$("#fCategory").addEventListener("change", () => {
+  $("#residentPinBox").classList.toggle("hidden", $("#fCategory").value !== "flat-owner");
+});
+function maybeAutoSubmitManual() {
+  if (!entry?.detailsDone) return false;
+  if (idRequiredFor(entry.mode) && !entry.idPhoto) return false;
+  speak(lang === "te" ? "వివరాలు ఆటోమేటిక్‌గా సబ్మిట్ అయ్యాయి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను."
+                      : "Details submitted automatically. Asking flat owner permission.");
+  $("#submitEntryBtn").click();
+  return true;
+}
 $("#detailsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   let phone = $("#fPhone").value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
   if (!$("#fFlat").value) { $("#detailsError").textContent = "Choose a flat number."; return; }
-  if (entry.mode === "Resident") {
+  if (entry.mode === "Resident" || $("#fCategory").value === "flat-owner") {
+    entry.mode = "Resident";
     // Flat-owner entry: name + flat + resident PIN (phone optional, record only)
     const flatObj = db.flats.find((f) => f.flat === $("#fFlat").value);
     if (!flatObj?.pinHash) { $("#detailsError").textContent = "No resident PIN set for this flat — ask the admin to set it."; return; }
@@ -485,13 +502,24 @@ $("#detailsForm").addEventListener("submit", async (e) => {
     if (!phone && flatObj.phone) phone = String(flatObj.phone).replace(/\D/g, "").slice(-10);
   }
   if (phone && !/^[6-9]\d{9}$/.test(phone)) { $("#detailsError").textContent = "Enter a valid 10-digit phone number."; return; }
-  if (!phone && entry.mode !== "Resident") { $("#detailsError").textContent = "Enter a valid 10-digit phone number."; return; }
-  $("#fPhone").value = phone; // phone is for record/contact + blocked check only
+  if (!phone && entry.mode !== "Resident" && $("#fCategory").value !== "flat-owner") { $("#detailsError").textContent = "Enter a valid 10-digit phone number."; return; }
+  $("#fPhone").value = phone; // mobile is for record/contact + blocked check only
+  entry.category = $("#fCategory").value;
+  if (entry.category !== "flat-owner")
+    entry.mode = { visitor: "Visitor", delivery: "Delivery", service: "Service", cab: "Cab" }[entry.category] || entry.mode;
   entry.detailsDone = true;
-  entryStep("Photo");
-  preparePhotoStep();
-  speak(lang === "te" ? "వివరాలు సేవ్ అయ్యాయి. ID కార్డు ఫోటో ఉంటే తీయండి, తర్వాత ఫ్లాట్ యజమాని అనుమతి అడగండి."
-                      : "Details saved. Add the ID photo if asked, then request flat-owner permission for your entry pass.");
+  saveManualDraft();
+  // AUTOMATIC SUBMIT: no extra tap once details are valid. Only an
+  // ID-card photo (when required) is taken first, then it submits itself.
+  if (!maybeAutoSubmitManual()) {
+    entryStep("Photo");
+    preparePhotoStep();
+    speak(lang === "te" ? "ID కార్డు ఫోటో తీయండి. తర్వాత వివరాలు ఆటోమేటిక్‌గా సబ్మిట్ అవుతాయి."
+                        : "Please capture the ID card photo. Then your details will submit automatically.");
+    startCamera($("#camVideo"), $("#camStatus")).then((ok) => {
+      $("#captureBtn").disabled = !ok; $("#captureIdBtn").disabled = !ok;
+    });
+  }
 });
 $("#backToSpeak").addEventListener("click", () => entryStep("Speak"));
 
@@ -502,7 +530,6 @@ function updateCaptureFirstUI() {
   $("#submitEntryBtn").classList.toggle("hidden", !entry.detailsDone);
   $("#backToSpeak").classList.toggle("hidden", !entry.detailsDone);
   $("#idCardBox").classList.toggle("hidden", !entry.detailsDone || !idRequiredFor(entry.mode));
-  $("#audioBox").classList.toggle("hidden", !entry.detailsDone || !db.settings.audio);
   if (entry.photo) $("#captureFirstStatus").textContent =
     (lang === "te" ? "✅ ఫోటో తీశాను. ఇప్పుడు మీ వివరాలు అడుగుతాను." : "✅ Photo captured. Now I will ask your details.");
 }
@@ -522,9 +549,8 @@ async function manualAutoCapture() {
   if (!entry || entry.photo || entry.detailsDone) { updateCaptureFirstUI(); return; }
   entry.captureAttempts = 0;
   // Sensor may already have captured the person on arrival.
-  if (typeof sensor !== "undefined" && sensor.lastPhoto && Date.now() - (sensor.startedAt || 0) < 120000) {
+  if (typeof sensor !== "undefined" && sensor.lastPhoto && Date.now() - (sensor.lastPhotoAt || 0) < 120000) {
     entry.photo = sensor.lastPhoto; entry.photoCapturedAt = Date.now();
-    entry.clipId = sensor.clipId || entry.clipId;
     $("#facePreview").src = entry.photo; $("#facePreview").classList.remove("hidden");
     $("#camVideo").classList.add("hidden"); $("#retakeBtn").classList.remove("hidden");
     saveManualDraft(); updateCaptureFirstUI();
@@ -566,8 +592,6 @@ function preparePhotoStep() {
   else { $("#facePreview").src = entry.photo; $("#facePreview").classList.remove("hidden"); $("#camVideo").classList.add("hidden"); $("#retakeBtn").classList.remove("hidden"); }
   if (!entry.idPhoto) $("#idPreview").classList.add("hidden");
   $("#idGuide").classList.add("hidden");
-  if (!entry.audio) $("#audioPreview").classList.add("hidden");
-  $("#audioStatus").textContent = "";
   camTarget = "face";
   updateCaptureFirstUI();
 }
@@ -615,8 +639,8 @@ $("#photoContinueBtn").addEventListener("click", () => {
   if (!canAskDetails({ captured: !!entry.photo, fallbackResolved: !!entry.photoFallback, attempts: entry.captureAttempts || 0, personPresent: true })) return;
   stopCamera();
   entryStep("Speak");
-  speak(lang === "te" ? "ఇప్పుడు మీ పేరు, ఫ్లాట్ నంబర్, ఫోన్ నంబర్, ఎందుకు వచ్చారో చెప్పండి."
-                      : "Now please say your name, flat number, phone number and why you came.");
+  speak(lang === "te" ? "ఇప్పుడు మీ పేరు, ఏ రూమ్ లేదా ఫ్లాట్‌కు వెళ్తున్నారు, ఎందుకు వచ్చారు, సందర్శకులా డెలివరీ పార్ట్‌నరా, మొబైల్ నంబర్ చెప్పండి."
+                      : "Now please say your name, which room or flat you are going to, why you came, whether you are a visitor or delivery partner, and your mobile number.");
 });
 $("#photoFallbackBtn").addEventListener("click", () => {
   entry.photoFallback = true; entry.captureAttempts = 3;
@@ -678,6 +702,7 @@ $("#captureIdBtn").addEventListener("click", async () => {
     if (entry.photo) { $("#facePreview").classList.remove("hidden"); $("#camVideo").classList.add("hidden"); }
     camTarget = "face";
     toast(lang === "te" ? "ID కార్డు ఫోటో తీశాను." : "ID card captured.");
+    maybeAutoSubmitManual();
   } else camTarget = "id";
 });
 $("#idUpload").addEventListener("change", async (e) => {
@@ -685,51 +710,7 @@ $("#idUpload").addEventListener("change", async (e) => {
   entry.idPhoto = await fileToDataUrl(e.target.files[0], 640);
   $("#idPreview").src = entry.idPhoto;
   $("#idPreview").classList.remove("hidden");
-});
-
-/* ---------- voice note ---------- */
-$("#recordBtn").addEventListener("click", async () => {
-  const bars = $$("#levelBars i");
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const rec = new MediaRecorder(stream);
-    const chunks = [];
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    $("#levelBars").classList.add("live");
-    $("#recordBtn").disabled = true;
-    $("#audioStatus").textContent = lang === "te" ? "రికార్డ్ అవుతోంది… మాట్లాడండి (5 సెకన్లు)" : "Recording… speak now (5 seconds)";
-    const iv = setInterval(() => {
-      analyser.getByteFrequencyData(data);
-      bars.forEach((b, i) => {
-        const v = data[Math.floor(i * data.length / bars.length)] / 255;
-        b.style.height = Math.max(10, v * 100) + "%";
-      });
-    }, 80);
-    rec.ondataavailable = (e) => chunks.push(e.data);
-    rec.onstop = () => {
-      clearInterval(iv); ctx.close();
-      stream.getTracks().forEach((tr) => tr.stop());
-      $("#levelBars").classList.remove("live");
-      bars.forEach((b) => b.style.height = "12%");
-      $("#recordBtn").disabled = false;
-      const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-      const reader = new FileReader();
-      reader.onload = () => {
-        entry.audio = reader.result;
-        $("#audioPreview").src = entry.audio;
-        $("#audioPreview").classList.remove("hidden");
-        $("#audioStatus").textContent = lang === "te" ? "వాయిస్ నోట్ సేవ్ అయింది." : "Voice note saved.";
-      };
-      reader.readAsDataURL(blob);
-    };
-    rec.start();
-    setTimeout(() => { if (rec.state !== "inactive") rec.stop(); }, 5000);
-  } catch {
-    $("#audioStatus").textContent = "Microphone not available — entry will be saved without a voice note.";
-  }
+  maybeAutoSubmitManual();
 });
 
 /* ---------- submit entry ---------- */
@@ -750,14 +731,14 @@ $("#submitEntryBtn").addEventListener("click", () => {
   // Only an owner-created guest pass (pre-approval) or the flat owner
   // entering their own flat (resident PIN) can enter without waiting.
   const decision = approvalDecision({
-    category: entry.category || categoryForMode(entry.mode), mode: entry.mode,
+    category: entry.category || $("#fCategory")?.value || categoryForMode(entry.mode), mode: entry.mode,
     guestPass: !!entry.guestPass, blocked, dnd: !!prefs.dnd });
   const needsApproval = decision.needsApproval;
   const visit = {
     id: entry.draftVisitId || uid(), code: genPassCode(), mode: entry.mode,
     name: $("#fName").value.trim(), flat: $("#fFlat").value, phone,
     vehicle: $("#fVehicle").value.trim().toUpperCase(), reason: $("#fReason").value.trim(),
-    photo: entry.photo, idPhoto: entry.idPhoto, audio: entry.audio,
+    photo: entry.photo, idPhoto: entry.idPhoto,
     status: decision.status,
     denyReason: decision.denyReason,
     approver: decision.approver, approvedAt: decision.status === "inside" ? Date.now() : null,
@@ -768,14 +749,12 @@ $("#submitEntryBtn").addEventListener("click", () => {
       : decision.status === "waiting" ? "pending-approval" : "rejected",
     passIssuedAt: decision.status === "inside" ? Date.now() : null, passUsedAt: null,
     handsFree: !!entry.handsFree,
-    category: entry.category || categoryForMode(entry.mode),
+    category: entry.category || $("#fCategory")?.value || categoryForMode(entry.mode),
     direction: entry.direction || "in",
     transcript: entry.transcript || [],
-    clipIds: entry.clipId ? [entry.clipId] : [],
     approvalDeadline: needsApproval ? Date.now() + db.settings.approvalTimeout * 1000 : null,
     createdAt: Date.now(), entryAt: decision.status === "inside" ? Date.now() : null, exitAt: null
   };
-  if (typeof sensor !== "undefined" && sensor.recording) sensor.pendingVisitId = visit.id;
   if (entry.guestPass && decision.status === "inside") {
     const pass = db.passes.find((p) => p.id === entry.guestPass.id);
     if (pass) pass.used = true;
@@ -957,15 +936,13 @@ function showResult(visit) {
 }
 
 
-/* ---------- sensor-triggered video recording ----------
-   Virtual PIR: the gate camera watches the scene with motion detection
-   (canvas frame differencing) plus the FaceDetector API when available.
-   State machine: idle -> detected -> recording -> cooldown -> idle.
-   IDLE = NOT recording (empty scene is never recorded). Recording starts
-   only after a person/motion is sustained ~1s, and stops automatically
-   after no person/motion for the admin-set seconds, or at max clip length.
-   Real PIR hardware can drive the same machine via window.GateBookSensor
-   (see README "Real PIR sensor option"). */
+/* ---------- gate sensor: person detection + photo capture ONLY ----------
+   Virtual PIR: camera watches with motion detection (canvas frame
+   differencing) plus FaceDetector when available. NO video recording:
+   the camera is used only to detect a person, capture their photo,
+   capture ID photo, and scan QR passes. State machine:
+   idle -> detected -> present -> cooldown -> idle.
+   Real PIR hardware can drive the same machine via window.GateBookSensor. */
 /* SENSOR-LOGIC-START (pure, unit-testable) */
 function frameDiffRatio(prev, cur, pixelThreshold = 28) {
   if (!prev || !cur || prev.length !== cur.length || !prev.length) return 0;
@@ -976,22 +953,14 @@ function frameDiffRatio(prev, cur, pixelThreshold = 28) {
   return changed / cur.length;
 }
 function sensorNextState(state, ctx) {
-  // ctx: {person, sustainedMs, absentMs, recordingMs, cooldownMs,
-  //       stopMs, maxMs, manual, recordAllowed}
-  if (state === "idle") {
-    if (ctx.manual) return "recording";
-    return ctx.person ? "detected" : "idle";
-  }
+  // ctx: {person, sustainedMs, absentMs, cooldownMs, stopMs}
+  if (state === "idle") return ctx.person ? "detected" : "idle";
   if (state === "detected") {
-    if (!ctx.person && !ctx.manual) return "idle";
-    if (ctx.manual) return "recording";
-    if (ctx.sustainedMs >= 1000) return ctx.recordAllowed ? "recording" : "detected";
-    return "detected";
+    if (!ctx.person) return "idle";
+    return ctx.sustainedMs >= 1000 ? "present" : "detected";
   }
-  if (state === "recording") {
-    if (ctx.recordingMs >= ctx.maxMs) return "cooldown";
-    if (!ctx.manual && !ctx.person && ctx.absentMs >= ctx.stopMs) return "cooldown";
-    return "recording";
+  if (state === "present") {
+    return (!ctx.person && ctx.absentMs >= ctx.stopMs) ? "cooldown" : "present";
   }
   if (state === "cooldown") return ctx.cooldownMs >= 2000 ? "idle" : "cooldown";
   return "idle";
@@ -1003,115 +972,53 @@ const SENSITIVITY = {
 };
 /* SENSOR-LOGIC-END */
 
-/* IndexedDB clip store (video blobs are too big for localStorage) */
-const CLIP_DB = "gatebook_clips_v1";
-function clipStore(mode = "readonly") {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(CLIP_DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("clips", { keyPath: "id" });
-    req.onsuccess = () => resolve(req.result.transaction("clips", mode).objectStore("clips"));
-    req.onerror = () => reject(req.error);
-  });
-}
-async function idbPutClip(record) {
-  const store = await clipStore("readwrite");
-  return new Promise((resolve, reject) => {
-    const r = store.put(record); r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
-  });
-}
-async function idbGetClip(id) {
-  const store = await clipStore("readonly");
-  return new Promise((resolve, reject) => {
-    const r = store.get(id); r.onsuccess = () => resolve(r.result || null); r.onerror = () => reject(r.error);
-  });
-}
-async function idbDeleteClip(id) {
-  const store = await clipStore("readwrite");
-  return new Promise((resolve, reject) => {
-    const r = store.delete(id); r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
-  });
-}
-async function idbClearClips() {
-  const store = await clipStore("readwrite");
-  return new Promise((resolve, reject) => {
-    const r = store.clear(); r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
-  });
-}
-async function cleanupOldClips() {
-  const cutoff = Date.now() - (db.settings.clipRetention || 30) * DAY;
-  const old = (db.clips || []).filter((c) => c.startedAt < cutoff);
-  for (const c of old) { try { await idbDeleteClip(c.id); } catch {} }
-  if (old.length) { db.clips = db.clips.filter((c) => c.startedAt >= cutoff); saveDB(); }
-  return old.length;
-}
-
 const sensor = {
-  state: "idle", stream: null, recorder: null, chunks: [], recording: false,
-  manual: false, trigger: "", clipId: null, startedAt: 0, cooldownAt: 0,
+  state: "idle", stream: null, cooldownAt: 0,
   personSince: 0, absentSince: 0, lastMotionRatio: 0, lastFaceAt: 0,
   prevFrame: null, timer: null, faceTimer: null, faceDetector: null,
-  pendingVisitId: null, lastPhoto: "", externalPersonUntil: 0
+  lastPhoto: "", lastPhotoAt: 0, externalPersonUntil: 0
 };
-function sensorRecordAllowed() {
-  if (!db.settings.sensor) return false;
-  if (db.settings.recordMode === "entry") return currentView === "entry" || !!globalThis.__gatebookHandsFreeActive;
-  return true; // always-watch at gate
-}
-function fmtElapsed(ms) {
-  const sec = Math.floor(ms / 1000);
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-}
 function updateSensorUI() {
   const badge = $("#sensorStateBadge");
   if (!badge) return;
   const labels = {
     off: ["Sensor off", "exited"],
-    idle: ["👁 Watching — no person, NOT recording", "inside"],
+    idle: ["👁 Watching — photo capture only, no video recording", "inside"],
     detected: ["🧍 Person detected…", "wait"],
-    recording: ["● RECORDING — person present", "denied"],
-    cooldown: ["Saving clip…", "wait"]
+    present: ["📷 Person present — photo capture only", "wait"],
+    cooldown: ["Person left — re-arming…", "exited"]
   };
   const key = sensor.stream ? sensor.state : "off";
-  badge.textContent = labels[key][0];
-  badge.className = "badge " + labels[key][1];
+  badge.textContent = (labels[key] || labels.idle)[0];
+  badge.className = "badge " + (labels[key] || labels.idle)[1];
   const idleMsg = $("#sensorIdleMsg");
   idleMsg.textContent = !sensor.stream
     ? "Sensor is off — tap Start sensor"
-    : sensor.state === "recording"
-      ? "Recording for gate security"
+    : sensor.state === "present"
+      ? "Person present — capturing photo, no video recording"
       : sensor.state === "detected"
-        ? "Person detected — starting recording…"
-        : "Sensor watching — no person, not recording";
-  idleMsg.classList.toggle("hidden", sensor.state === "recording");
-  $("#sensorRec").classList.toggle("hidden", !sensor.recording);
-  $("#globalRec").classList.toggle("hidden", !sensor.recording);
-  if (sensor.recording) {
-    const elapsed = fmtElapsed(Date.now() - sensor.startedAt);
-    $("#sensorRecTime").textContent = elapsed;
-    $("#globalRecTime").textContent = elapsed;
-  }
+        ? "Person detected…"
+        : "Sensor watching — photo capture only, no video recording";
+  idleMsg.classList.remove("hidden");
   $("#motionFill").style.width = Math.min(100, Math.round(sensor.lastMotionRatio * 600)) + "%";
   $("#sensorMeta").textContent = sensor.stream
-    ? `State: ${sensor.state} · motion ${(sensor.lastMotionRatio * 100).toFixed(1)}% · sensitivity ${db.settings.sensitivity} · stops after ${db.settings.stopSeconds}s with no person · max clip ${db.settings.maxClip}s`
+    ? `State: ${sensor.state} · motion ${(sensor.lastMotionRatio * 100).toFixed(1)}% · sensitivity ${db.settings.sensitivity} · person-left after ${db.settings.stopSeconds}s with no person`
     : "";
   $("#sensorStartBtn").classList.toggle("hidden", !!sensor.stream);
   $("#sensorStopBtn").classList.toggle("hidden", !sensor.stream);
-  const manualBtn = $("#sensorManualBtn");
-  manualBtn.disabled = !sensor.stream;
-  manualBtn.textContent = sensor.recording && sensor.manual ? "■ Stop recording" : "● Record manually";
 }
 async function startSensor() {
   if (sensor.stream) return true;
   if (!navigator.mediaDevices?.getUserMedia) {
-    $("#sensorStatus").textContent = "Camera not available here — sensor recording needs HTTPS/localhost and camera permission. Entry still works without video.";
+    $("#sensorStatus").textContent = "Camera not available here — sensor needs HTTPS/localhost and camera permission. Manual entry still works.";
     return false;
   }
   try {
     sensor.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true
-    }).catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }));
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
   } catch {
-    $("#sensorStatus").textContent = "Camera permission denied — sensor cannot watch. Entry still works without video.";
+    $("#sensorStatus").textContent = "Camera permission denied — sensor cannot watch. Manual entry still works.";
     return false;
   }
   const video = $("#sensorVideo");
@@ -1121,7 +1028,7 @@ async function startSensor() {
   if ("FaceDetector" in window) {
     try { sensor.faceDetector = new FaceDetector({ fastMode: true, maxDetectedFaces: 3 }); } catch { sensor.faceDetector = null; }
   }
-  $("#sensorStatus").textContent = "Sensor watching. Video will record ONLY when a person is detected — an empty gate is not recorded.";
+  $("#sensorStatus").textContent = "Sensor watching — photo capture only, no video recording. When a person arrives, GateBook captures their photo and asks details by voice.";
   clearInterval(sensor.timer);
   sensor.timer = setInterval(sensorTick, 250);
   clearInterval(sensor.faceTimer);
@@ -1130,12 +1037,11 @@ async function startSensor() {
   return true;
 }
 function stopSensor() {
-  if (sensor.recording) stopRecording("sensor-off");
   clearInterval(sensor.timer); clearInterval(sensor.faceTimer);
   if (sensor.stream) sensor.stream.getTracks().forEach((tr) => tr.stop());
-  sensor.stream = null; sensor.state = "idle"; sensor.manual = false;
+  sensor.stream = null; sensor.state = "idle";
   $("#sensorVideo").srcObject = null;
-  $("#sensorStatus").textContent = "Sensor off. Tap Start sensor to watch the gate (records only when a person comes).";
+  $("#sensorStatus").textContent = "Sensor off. Tap Start sensor to watch the gate (photo capture only, no video recording).";
   updateSensorUI();
 }
 async function sensorFaceTick() {
@@ -1151,7 +1057,7 @@ function sensorTick() {
   if (!sensor.stream) return;
   const video = $("#sensorVideo");
   const now = Date.now();
-  let ratio = 0;
+  let motionPerson = false;
   if (video.readyState >= 2 && video.videoWidth) {
     const canvas = sensorTick.canvas || (sensorTick.canvas = document.createElement("canvas"));
     canvas.width = 96; canvas.height = 72;
@@ -1163,14 +1069,11 @@ function sensorTick() {
       gray[j] = (img[i] * 0.299 + img[i + 1] * 0.587 + img[i + 2] * 0.114) | 0;
     }
     const sens = SENSITIVITY[db.settings.sensitivity] || SENSITIVITY.medium;
-    ratio = frameDiffRatio(sensor.prevFrame, gray, sens.pixel);
+    sensor.lastMotionRatio = frameDiffRatio(sensor.prevFrame, gray, sens.pixel);
     sensor.prevFrame = gray;
-    sensor.lastMotionRatio = ratio;
-    var motionPerson = ratio >= sens.ratio;
+    motionPerson = sensor.lastMotionRatio >= sens.ratio;
   }
-  const facePerson = now - sensor.lastFaceAt < 2500;
-  const externalPerson = now < sensor.externalPersonUntil;
-  const person = !!(motionPerson || facePerson || externalPerson);
+  const person = !!(motionPerson || now - sensor.lastFaceAt < 2500 || now < sensor.externalPersonUntil);
   if (person) {
     if (!sensor.personSince) sensor.personSince = now;
     sensor.absentSince = 0;
@@ -1178,124 +1081,36 @@ function sensorTick() {
     sensor.personSince = 0;
     if (!sensor.absentSince) sensor.absentSince = now;
   }
-  const ctxState = {
+  const next = sensorNextState(sensor.state, {
     person,
     sustainedMs: sensor.personSince ? now - sensor.personSince : 0,
     absentMs: sensor.absentSince ? now - sensor.absentSince : 0,
-    recordingMs: sensor.recording ? now - sensor.startedAt : 0,
     cooldownMs: sensor.state === "cooldown" ? now - sensor.cooldownAt : 0,
-    stopMs: (db.settings.stopSeconds || 10) * 1000,
-    maxMs: (db.settings.maxClip || 120) * 1000,
-    manual: sensor.manual,
-    recordAllowed: sensorRecordAllowed()
-  };
-  const next = sensorNextState(sensor.state, ctxState);
+    stopMs: (db.settings.stopSeconds || 10) * 1000
+  });
   if (next !== sensor.state) {
-    if (next === "recording" && !sensor.recording) {
-      startRecording(sensor.manual ? "manual" : facePerson ? "face" : externalPerson ? "pir" : "motion");
+    if (next === "present") {
+      // Person arrived: capture their image immediately (photo only).
+      try {
+        sensor.lastPhoto = captureFrame(video);
+        sensor.lastPhotoAt = now;
+        if (entry && currentView === "entry" && !entry.photo) {
+          entry.photo = sensor.lastPhoto; entry.photoCapturedAt = now;
+        }
+      } catch {}
+      $("#sensorStatus").textContent = "Person detected — photo captured. No video recording.";
     }
-    if (next === "cooldown" && sensor.recording) {
-      stopRecording(ctxState.recordingMs >= ctxState.maxMs ? "max-length" : "person-left");
-      sensor.cooldownAt = now;
-    }
+    if (next === "cooldown") sensor.cooldownAt = now;
     sensor.state = next;
-    if (next === "idle") sensor.manual = false;
   }
   if (typeof hfSensorTick === "function") hfSensorTick(person, now);
   updateSensorUI();
 }
-function startRecording(trigger) {
-  if (sensor.recording || !sensor.stream) return;
-  if (typeof MediaRecorder === "undefined") {
-    $("#sensorStatus").textContent = "Video recording (MediaRecorder) is not supported in this browser — entry still works without video.";
-    return;
-  }
-  sensor.chunks = [];
-  sensor.trigger = trigger;
-  sensor.clipId = uid();
-  sensor.startedAt = Date.now();
-  sensor.pendingVisitId = null;
-  try {
-    sensor.recorder = new MediaRecorder(sensor.stream, { videoBitsPerSecond: 800000 });
-  } catch {
-    try { sensor.recorder = new MediaRecorder(sensor.stream); }
-    catch { $("#sensorStatus").textContent = "Could not start video recording on this device."; return; }
-  }
-  sensor.recorder.ondataavailable = (e) => { if (e.data.size) sensor.chunks.push(e.data); };
-  sensor.recorder.onstop = saveClip;
-  sensor.recorder.start(1000);
-  sensor.recording = true;
-  // auto-capture face photo from the sensor frame for the entry flow
-  try {
-    sensor.lastPhoto = captureFrame($("#sensorVideo"));
-    if (entry && currentView === "entry" && !entry.photo) entry.photo = sensor.lastPhoto;
-    if (entry && currentView === "entry") entry.clipId = sensor.clipId;
-  } catch {}
-  $("#sensorStatus").textContent = `Person detected (${trigger}) — recording for gate security. It will stop automatically when the person leaves.`;
-  if (!globalThis.__gatebookHandsFreeActive)
-    speak(lang === "te" ? "భద్రత కోసం వీడియో రికార్డ్ అవుతోంది." : "Video recording for gate security.");
-  updateSensorUI();
-}
-function stopRecording(reason) {
-  if (!sensor.recording) return;
-  sensor.stopReason = reason;
-  sensor.recording = false;
-  sensor.manual = false;
-  try { if (sensor.recorder && sensor.recorder.state !== "inactive") sensor.recorder.stop(); }
-  catch { saveClip(); }
-  updateSensorUI();
-}
-async function saveClip() {
-  const blob = new Blob(sensor.chunks, { type: sensor.recorder?.mimeType || "video/webm" });
-  const meta = {
-    id: sensor.clipId, startedAt: sensor.startedAt, endedAt: Date.now(),
-    durationMs: Date.now() - sensor.startedAt, trigger: sensor.trigger,
-    stopReason: sensor.stopReason || "", visitId: sensor.pendingVisitId || null,
-    flat: "", name: "", size: blob.size, type: blob.type
-  };
-  sensor.chunks = [];
-  if (!blob.size) { updateSensorUI(); return; }
-  reloadDB();
-  if (meta.visitId) {
-    const v = db.visits.find((x) => x.id === meta.visitId);
-    if (v) {
-      meta.flat = v.flat; meta.name = v.name;
-      v.clipIds = [...new Set([...(v.clipIds || []), meta.id])];
-    }
-  } else if (entry && entry.clipId === meta.id && currentView === "entry") {
-    meta.flat = $("#fFlat").value || ""; meta.name = $("#fName").value.trim();
-  }
-  try {
-    await idbPutClip({ ...meta, blob });
-    db.clips = [meta, ...(db.clips || []).filter((c) => c.id !== meta.id)];
-    saveDB();
-    $("#sensorStatus").textContent =
-      `Clip saved (${fmtElapsed(meta.durationMs)}, ${meta.trigger}). Sensor watching — no person, not recording.`;
-    if (adminLoggedIn) renderClips();
-  } catch {
-    $("#sensorStatus").textContent = "Could not save the video clip (browser storage full or blocked). Entry data is unaffected.";
-  }
-  sensor.pendingVisitId = null;
-  updateSensorUI();
-}
 $("#sensorStartBtn").addEventListener("click", startSensor);
 $("#sensorStopBtn").addEventListener("click", stopSensor);
-$("#sensorManualBtn").addEventListener("click", async () => {
-  if (!sensor.stream) { if (!(await startSensor())) return; }
-  if (sensor.recording && sensor.manual) {
-    sensor.state = "cooldown"; sensor.cooldownAt = Date.now();
-    stopRecording("manual-stop");
-  } else if (!sensor.recording) {
-    sensor.manual = true;
-    sensor.state = "recording";
-    startRecording("manual");
-  }
-  updateSensorUI();
-});
-/* Real PIR hardware bridge: an external sensor (e.g. ESP32 + HC-SR501 PIR
-   over Web Bluetooth/Serial, or a small local bridge page) can call
-   GateBookSensor.personDetected() / setPersonPresent(true|false).
-   The same state machine then starts/stops recording. See README. */
+/* Real PIR hardware bridge: external sensor (ESP32 + HC-SR501 over Web
+   Bluetooth/Serial or a local bridge) can call these. Detection only —
+   it triggers photo capture + voice flow, never video recording. */
 window.GateBookSensor = {
   personDetected(source = "pir") {
     sensor.externalPersonUntil = Date.now() + 5000;
@@ -1308,63 +1123,6 @@ window.GateBookSensor = {
   },
   state: () => sensor.state
 };
-
-/* admin video clips */
-async function renderClips() {
-  const list = $("#clipList");
-  if (!list) return;
-  reloadDB();
-  await cleanupOldClips().catch(() => {});
-  const clips = (db.clips || []).slice().sort((a, b) => b.startedAt - a.startedAt);
-  const totalBytes = clips.reduce((sum, c) => sum + (c.size || 0), 0);
-  let usage = `${clips.length} clip(s) · ${(totalBytes / 1048576).toFixed(2)} MB of video in IndexedDB · auto-delete after ${db.settings.clipRetention} days.`;
-  try {
-    const est = await navigator.storage.estimate();
-    if (est.quota) usage += ` Browser storage: ${((est.usage || 0) / 1048576).toFixed(1)} / ${(est.quota / 1048576).toFixed(0)} MB used.`;
-  } catch {}
-  $("#clipsUsage").textContent = usage;
-  list.innerHTML = clips.length ? clips.map((c) => `<div class="visit-row clip-row">
-    <div class="meta"><h4>🎥 ${fmtTime(c.startedAt)} · ${fmtElapsed(c.durationMs || 0)}
-      <span class="badge ${c.trigger === "manual" ? "wait" : "inside"}">${esc(c.trigger)}</span></h4>
-    <p>${c.name ? esc(c.name) + " · " : ""}${c.flat ? "Flat " + esc(c.flat) + " · " : ""}${((c.size || 0) / 1048576).toFixed(2)} MB · stopped: ${esc(c.stopReason || "—")}${c.visitId ? " · linked to visit" : ""}</p></div>
-    <div class="row gap wrap-row">
-      <button class="btn btn-teal" data-clip-play="${c.id}">▶ Play</button>
-      <button class="btn btn-ghost" data-clip-download="${c.id}">⬇ Download</button>
-      <button class="btn btn-danger" data-clip-delete="${c.id}">Delete</button>
-    </div></div>`).join("")
-    : `<p class="muted">No video clips yet. Start the gate sensor — a clip is saved only when a person is detected and then leaves.</p>`;
-}
-$("#clipsRefreshBtn").addEventListener("click", renderClips);
-document.addEventListener("click", async (e) => {
-  const play = e.target.closest("[data-clip-play]");
-  const dl = e.target.closest("[data-clip-download]");
-  const del = e.target.closest("[data-clip-delete]");
-  if (play || dl) {
-    const id = (play || dl).dataset[play ? "clipPlay" : "clipDownload"];
-    const record = await idbGetClip(id).catch(() => null);
-    if (!record?.blob) { toast("Clip file not found in browser storage (it may have been cleared)."); return; }
-    const url = URL.createObjectURL(record.blob);
-    if (dl) {
-      const a = document.createElement("a");
-      a.href = url; a.download = `gatebook-clip-${new Date(record.startedAt).toISOString().replace(/[:.]/g, "-")}.webm`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-    } else {
-      $("#visitModalBody").innerHTML = `<h3>🎥 Gate clip — ${fmtTime(record.startedAt)}</h3>
-        <video controls autoplay playsinline src="${url}" style="width:100%;border-radius:14px;background:#10201e"></video>
-        <p class="muted">Trigger: ${esc(record.trigger)} · Duration ${fmtElapsed(record.durationMs || 0)}${record.name ? " · " + esc(record.name) : ""}${record.flat ? " · Flat " + esc(record.flat) : ""}</p>`;
-      $("#visitModal").classList.remove("hidden");
-    }
-  }
-  if (del) {
-    if (!confirm("Delete this video clip permanently?")) return;
-    await idbDeleteClip(del.dataset.clipDelete).catch(() => {});
-    reloadDB();
-    db.clips = (db.clips || []).filter((c) => c.id !== del.dataset.clipDelete);
-    saveDB(); renderClips();
-    toast("Clip deleted.");
-  }
-});
 
 
 /* ---------- exit ---------- */
@@ -1656,7 +1414,7 @@ function renderAdminHome() {
   $("#adminOverstay").innerHTML = overstay.length ? overstay.map((v) => personCard(v,
     `<button class="btn btn-ghost" data-mark-exit="${v.id}">Mark exit</button>`)).join("")
     : `<p class="muted">No overstays. Limit is ${db.settings.overstay} hours (change in Settings).</p>`;
-  renderFlats(); renderHistory(); renderReports(); renderBlocked(); renderSettings(); renderClips();
+  renderFlats(); renderHistory(); renderReports(); renderBlocked(); renderSettings();
 }
 
 /* flats */
@@ -1747,11 +1505,11 @@ function renderHistory() {
 ["histDate", "histFlat", "histStatus", "histSearch", "histCategory", "histDirection"].forEach((id) =>
   $("#" + id).addEventListener("input", renderHistory));
 $("#exportCsvBtn").addEventListener("click", () => {
-  const rows = [["Name","Flat","Phone","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Duration minutes","Approver","Pass code","Pass status","Video clips","Hands-free","Category","Direction","Transcript"]];
+  const rows = [["Name","Flat","Phone","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Duration minutes","Approver","Pass code","Pass status","Hands-free","Category","Direction","Transcript"]];
   filteredHistory().forEach((v) => rows.push([v.name, v.flat, v.phone, v.mode, v.reason, v.vehicle, v.status,
     v.entryAt ? new Date(v.entryAt).toISOString() : "", v.exitAt ? new Date(v.exitAt).toISOString() : "",
     v.entryAt ? fmtHMS(insideDurationMs(v)) + (v.status === "inside" ? " (still inside)" : "") : "",
-    v.entryAt ? durationMinutes(insideDurationMs(v)) : "", v.approver || "", v.code, passStatusFor(v), (v.clipIds || []).join(" "),
+    v.entryAt ? durationMinutes(insideDurationMs(v)) : "", v.approver || "", v.code, passStatusFor(v),
     v.handsFree ? "yes" : "no", visitCategory(v), visitDirection(v), (v.transcript || []).map((m) => `${m.role}: ${m.text}`).join(" | ")]));
   const csv = rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
@@ -1770,7 +1528,6 @@ document.addEventListener("click", (e) => {
       <div><p class="muted">Visitor photo</p>${v.photo ? `<img src="${v.photo}" alt="Visitor">` : "<p>—</p>"}</div>
       <div><p class="muted">ID card (admin only)</p>${v.idPhoto ? `<img src="${v.idPhoto}" alt="ID card">` : "<p>Not captured / deleted after 30 days</p>"}</div>
     </div>
-    ${v.audio ? `<p class="muted" style="margin-top:1rem">Voice note (admin only)</p><audio controls src="${v.audio}" style="width:100%"></audio>` : ""}
     ${(v.transcript && v.transcript.length) ? `<h4 style="margin-top:1rem">🎙️ Voice conversation transcript${v.handsFree ? " (hands-free)" : ""}</h4>
       <div class="hf-transcript" style="max-height:260px">${v.transcript.map((m) =>
         `<div class="hf-bubble ${m.role === "visitor" ? "visitor" : "app"}"><small>${m.role === "visitor" ? "Visitor" : "GateBook"} · ${fmtTime(m.at)}</small>${esc(m.text)}</div>`).join("")}</div>` : ""}
@@ -1785,9 +1542,6 @@ document.addEventListener("click", (e) => {
       <dt>Pass code</dt><dd>${esc(v.code)}</dd>
       <dt>Entry pass</dt><dd>${esc(v.code)} · <strong>${esc(passStatusFor(v).toUpperCase())}</strong>${v.passIssuedAt ? " · issued " + fmtTime(v.passIssuedAt) : ""}${v.passUsedAt ? " · used at exit " + fmtTime(v.passUsedAt) : ""}</dd>
       ${v.denyReason ? `<dt>Denied</dt><dd>${esc(v.denyReason)}</dd>` : ""}
-      <dt>Video clips</dt><dd>${(v.clipIds || []).length
-        ? v.clipIds.map((id) => `<button class="btn btn-ghost" data-clip-play="${id}">▶ Play clip</button>`).join(" ")
-        : "None linked"}</dd>
       <dt>Arrived</dt><dd>${fmtTime(v.createdAt)}</dd>
       <dt>Entered</dt><dd>${fmtTime(v.entryAt)}</dd>
       <dt>Exited</dt><dd>${fmtTime(v.exitAt)}${v.exitAt && v.entryAt ? " (" + fmtHMS(insideDurationMs(v)) + ")" : ""}</dd>
@@ -1869,16 +1623,12 @@ function renderSettings() {
   $("#setAdminCanApprove").checked = !!db.settings.adminCanApprove;
   $("#setIdVisitor").checked = db.settings.idVisitor;
   $("#setIdDelivery").checked = db.settings.idDelivery;
-  $("#setAudio").checked = db.settings.audio;
   $("#setOverstay").value = String(db.settings.overstay);
   $("#setLang").value = db.settings.lang;
   $("#setApprovalTimeout").value = String(db.settings.approvalTimeout);
   $("#setSensor").checked = !!db.settings.sensor;
   $("#setSensitivity").value = db.settings.sensitivity;
   $("#setStopSeconds").value = String(db.settings.stopSeconds);
-  $("#setMaxClip").value = String(db.settings.maxClip);
-  $("#setRecordMode").value = db.settings.recordMode;
-  $("#setClipRetention").value = String(db.settings.clipRetention);
   $("#setAutoVoice").checked = !!db.settings.autoVoice;
   $("#setHfTimeout").value = String(db.settings.hfTimeout || 8);
   $("#setGreeting").value = db.settings.greetingText || "";
@@ -1888,15 +1638,12 @@ $("#settingsForm").addEventListener("submit", (e) => {
   db.settings = {
     approval: true, adminCanApprove: $("#setAdminCanApprove").checked,
     idVisitor: $("#setIdVisitor").checked,
-    idDelivery: $("#setIdDelivery").checked, audio: $("#setAudio").checked,
+    idDelivery: $("#setIdDelivery").checked,
     overstay: Number($("#setOverstay").value), lang: $("#setLang").value,
     approvalTimeout: Number($("#setApprovalTimeout").value),
     timeoutAction: "deny", // timeout always declines
     sensor: $("#setSensor").checked, sensitivity: $("#setSensitivity").value,
     stopSeconds: Number($("#setStopSeconds").value),
-    maxClip: Number($("#setMaxClip").value),
-    recordMode: $("#setRecordMode").value,
-    clipRetention: Number($("#setClipRetention").value),
     autoVoice: $("#setAutoVoice").checked,
     handsFreeEnabled: !!db.settings.handsFreeEnabled,
     hfTimeout: Number($("#setHfTimeout").value),
@@ -1914,7 +1661,7 @@ $("#resetBtn").addEventListener("click", () => {
   if (!confirm("Are you sure? This cannot be undone.")) return;
   localStorage.removeItem(DB_KEY);
   localStorage.removeItem(OLD_DB_KEY);
-  idbClearClips().catch(() => {});
+  try { indexedDB.deleteDatabase("gatebook_clips_v1"); } catch {}
   if (typeof sensor !== "undefined" && sensor.stream) stopSensor();
   adminLoggedIn = false; residentFlat = null;
   loadDB(); fillFlatSelects(); applyLang(); updateInsideCount();
@@ -1924,13 +1671,12 @@ $("#resetBtn").addEventListener("click", () => {
 
 
 /* ---------- hands-free automatic voice entry ----------
-   Person arrives -> sensor captures photo + starts video -> app asks by
-   voice FIRST whether they are coming in / flat owner / going out /
-   delivery-service -> customer answers by voice -> details, flat/room,
-   reason, owner permission -> QR entry pass issued. Everything (category, direction,
-   photo, clip link, full Q&A transcript) is saved on the visit record.
-   One tap enables it the first time (browser mic/camera/speaker permission);
-   after that the sensor trigger starts the conversation with no tapping. */
+   Person arrives -> photo captured automatically (no video recording) ->
+   app asks by voice: coming inside / going outside / apartment owner ->
+   name -> room/flat -> reason -> category -> mobile -> AUTOMATIC submit
+   -> flat-owner permission -> QR entry pass. Full Q&A transcript saved.
+   One tap enables it the first time (browser permission); after that the
+   sensor trigger starts the conversation with no tapping. */
 /* HANDSFREE-LOGIC-START (pure, unit-testable) */
 const HF_DIGIT_WORDS = {
   zero: "0", oh: "0", o: "0", one: "1", two: "2", three: "3", four: "4", five: "5",
@@ -1993,17 +1739,28 @@ function parseExitWho(text) {
   if (/visitor|guest|delivery|service|సందర్శకుడు|అతిథి/.test(s)) return "visitor";
   return "";
 }
+// Exact detail order: name -> room/flat -> reason -> category -> mobile.
+const HF_FIELD_ORDER = ["name", "flat", "reason", "category", "phone"];
+function parseCategory(text, fallback = "") {
+  const s = String(text || "").toLowerCase();
+  if (/delivery|parcel|courier|swiggy|zomato|డెలివరీ|పార్సెల్|కొరియర్/.test(s)) return "delivery";
+  if (/service|repair|plumber|electrician|maid|technician|సర్వీస్|రిపేర్|పనిమనిషి/.test(s)) return "service";
+  if (/cab|taxi|vehicle|driver|క్యాబ్|వాహనం/.test(s)) return "cab";
+  if (/visitor|guest|friend|relative|సందర్శకుడు|అతిథి/.test(s)) return "visitor";
+  return fallback;
+}
 function hfMissingFields(d, validFlats = []) {
   const missing = [];
   if (!d.name) missing.push("name");
-  if (!/^[6-9]\d{9}$/.test(d.phone || "")) missing.push("phone");
   if (!d.flat || (validFlats.length && !validFlats.includes(String(d.flat).toUpperCase()))) missing.push("flat");
   if (!d.reason) missing.push("reason");
+  if (!["visitor","delivery","service","cab"].includes(d.category) || d.categoryConfirmed !== true) missing.push("category");
+  if (!/^[6-9]\d{9}$/.test(d.phone || "")) missing.push("phone");
   return missing;
 }
 function hfNextQuestion(d, validFlats = []) {
   const m = hfMissingFields(d, validFlats);
-  return m.length ? m[0] : "confirm";
+  return m.length ? m[0] : "auto-submit";
 }
 function correctionField(text) {
   const s = String(text || "").toLowerCase();
@@ -2017,8 +1774,8 @@ function hfNextState(state, event) {
   const map = {
     idle: { person: "greeting", cancel: "idle" },
     greeting: { answered: "collecting", cancel: "abandoned", personLeft: "stillThere" },
-    collecting: { detailsDone: "confirm", cancel: "abandoned", personLeft: "stillThere" },
-    confirm: { yes: "photo", no: "collecting", cancel: "abandoned", personLeft: "stillThere" },
+    collecting: { detailsDone: "approval", cancel: "abandoned", personLeft: "stillThere" },
+    confirm: { yes: "approval", no: "collecting", cancel: "abandoned", personLeft: "stillThere" },
     photo: { captured: "approval", cancel: "abandoned", personLeft: "stillThere" },
     approval: { granted: "granted", denied: "denied", cancel: "abandoned" },
     stillThere: { answered: "collecting", timeout: "abandoned", cancel: "abandoned" },
@@ -2031,10 +1788,12 @@ function hfNextState(state, event) {
 const HF_TEXT = {
   en: {
     greeting: "Welcome to GateBook.",
-    direction: "Are you coming in as a visitor, are you a flat owner, are you going out, or is it delivery or service? Please say one option.",
-    directionAgain: "Sorry, I did not understand. Please say: visitor coming in, flat owner, going out, or delivery or service. You can also tap an option on the screen.",
+    direction: "Do you want to come inside the apartment, go outside, or are you an apartment owner? You can also say delivery partner or service.",
+    directionAgain: "Sorry, I did not understand. Please say: coming inside, going outside, apartment owner, delivery partner, or service. You can also tap an option.",
     name: "What is your full name?",
-    phone: "Please say your ten digit phone number, slowly, one digit at a time.",
+    phone: "Please say your ten digit mobile number, slowly, one digit at a time.",
+    category: "Are you a visitor, delivery partner, service person, or cab driver?",
+    submitted: "Details submitted automatically. Asking flat owner permission.",
     flat: "Which flat or room number are you going to?",
     reason: "Why have you come? Please tell me the reason for your visit.",
     company: "Why have you come? Please say the reason or your company name.",
@@ -2068,10 +1827,12 @@ const HF_TEXT = {
   },
   te: {
     greeting: "గేట్‌బుక్‌కు స్వాగతం.",
-    direction: "మీరు లోపలికి వస్తున్న సందర్శకులా, ఫ్లాట్ యజమానులా, బయటకు వెళ్తున్నారా, లేదా డెలివరీ లేదా సర్వీసా? దయచేసి ఒకటి చెప్పండి.",
-    directionAgain: "క్షమించండి, నాకు అర్థం కాలేదు. సందర్శకుడు, ఫ్లాట్ యజమాని, బయటకు వెళ్తున్నాను, లేదా డెలివరీ లేదా సర్వీస్ అని చెప్పండి. స్క్రీన్‌పై కూడా నొక్కవచ్చు.",
+    direction: "మీరు అపార్ట్‌మెంట్ లోపలికి రావాలనుకుంటున్నారా, బయటకు వెళ్ళాలనుకుంటున్నారా, లేదా మీరు ఈ అపార్ట్‌మెంట్ ఓనరా? డెలివరీ పార్ట్‌నర్ లేదా సర్వీస్ అని కూడా చెప్పవచ్చు.",
+    directionAgain: "క్షమించండి, నాకు అర్థం కాలేదు. లోపలికి వస్తున్నాను, బయటకు వెళ్తున్నాను, అపార్ట్‌మెంట్ ఓనర్, డెలివరీ పార్ట్‌నర్ లేదా సర్వీస్ అని చెప్పండి.",
     name: "మీ పూర్తి పేరు ఏమిటి?",
-    phone: "దయచేసి మీ పది అంకెల ఫోన్ నంబర్ నెమ్మదిగా, ఒక్కో అంకె చెప్పండి.",
+    phone: "దయచేసి మీ పది అంకెల మొబైల్ నంబర్ నెమ్మదిగా, ఒక్కో అంకె చెప్పండి.",
+    category: "మీరు సందర్శకులా, డెలివరీ పార్ట్‌నరా, సర్వీస్ వ్యక్తా, లేదా క్యాబ్ డ్రైవరా?",
+    submitted: "వివరాలు ఆటోమేటిక్‌గా సబ్మిట్ అయ్యాయి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను.",
     flat: "మీరు ఏ ఫ్లాట్ లేదా రూమ్ నంబర్‌కు వెళ్తున్నారు?",
     reason: "మీరు ఎందుకు వచ్చారు? దయచేసి కారణం చెప్పండి.",
     company: "మీరు ఎందుకు వచ్చారు? కారణం లేదా మీ కంపెనీ పేరు చెప్పండి.",
@@ -2154,16 +1915,14 @@ function hfHeardRecord(text) {
 function hfRenderChecklist() {
   const d = hf.details || {};
   const rows = [
-    ["Category", d.category], ["Direction", d.direction === "out" ? "Going out" : d.direction === "in" ? "Coming in" : ""],
-    ["Name", d.name], ["Phone (record only)", d.phone],
-    ["Flat / room", d.flat], ["Reason", d.reason],
-    ["Photo", entry?.photo ? "Captured ✓" : ""], ["ID card", entry?.idPhoto ? "Captured ✓" : ""]
+    ["Photo", entry?.photo ? "Captured ✓" : ""],
+    ["Direction", d.direction === "out" ? "Going out" : d.direction === "in" ? "Coming in" : ""],
+    ["Name", d.name], ["Flat / room", d.flat], ["Reason", d.reason],
+    ["Category", d.category], ["Mobile (record only)", d.phone],
+    ["ID card", entry?.idPhoto ? "Captured ✓" : ""]
   ];
   $("#hfChecklist").innerHTML = rows.map(([k, v]) =>
     `<li class="${v ? "done" : "missing"}">${v ? "✅" : "⏳"} <strong>${k}:</strong> ${esc(v || "waiting…")}</li>`).join("");
-  const rec = sensor.recording;
-  $("#hfRec").classList.toggle("hidden", !rec);
-  if (rec) $("#hfRecTime").textContent = fmtElapsed(Date.now() - sensor.startedAt);
 }
 function hfSaveDraft(status = "incomplete") {
   if (!entry || !hf.active) return;
@@ -2174,11 +1933,10 @@ function hfSaveDraft(status = "incomplete") {
     direction: d.direction || entry.direction || "in",
     name: d.name || "Voice visitor", flat: d.flat || "", phone: d.phone || "",
     vehicle: d.vehicle || "", reason: d.reason || "",
-    photo: entry.photo || "", photoCapturedAt: entry.photoCapturedAt || null, idPhoto: entry.idPhoto || "", audio: entry.audio || "",
+    photo: entry.photo || "", photoCapturedAt: entry.photoCapturedAt || null, idPhoto: entry.idPhoto || "",
     status, denyReason: status === "abandoned" ? (entry.abandonReason || "person-left") : "",
     guestPass: false, passStatus: status === "denied" ? "rejected" : status === "abandoned" ? "expired" : "pending", handsFree: true,
     transcript: hf.transcript.slice(),
-    clipIds: entry.clipId ? [entry.clipId] : (sensor.clipId && sensor.recording ? [sensor.clipId] : []),
     approvalDeadline: null, createdAt: entry.draftCreatedAt || Date.now(),
     entryAt: null, exitAt: null
   };
@@ -2332,7 +2090,8 @@ async function hfAskField(field) {
   const alreadyValid =
     (field === "name" && d.name) || (field === "reason" && d.reason) ||
     (field === "phone" && /^[6-9]\d{9}$/.test(d.phone || "")) ||
-    (field === "flat" && d.flat && validFlats.includes(String(d.flat).toUpperCase()));
+    (field === "flat" && d.flat && validFlats.includes(String(d.flat).toUpperCase())) ||
+    (field === "category" && ["visitor","delivery","service","cab"].includes(d.category) && d.categoryConfirmed);
   if (alreadyValid) { hfSaveDraft(); return; }
   while (true) {
     const q = field === "reason" && (d.category === "delivery" || d.category === "service")
@@ -2340,7 +2099,12 @@ async function hfAskField(field) {
       : d.category === "flat-owner" && field === "name" ? hfT().ownerName
       : d.category === "flat-owner" && field === "flat" ? hfT().ownerFlat
       : hfT()[field];
-    const answer = await hfAsk(q);
+    const answer = field === "category" ? await hfAsk(q, { options: [
+      { value: "visitor", label: "🧑 Visitor", sub: "సందర్శకుడు" },
+      { value: "delivery partner", label: "📦 Delivery partner", sub: "డెలివరీ పార్ట్‌నర్" },
+      { value: "service", label: "🛠️ Service", sub: "సర్వీస్" },
+      { value: "cab", label: "🚕 Cab", sub: "క్యాబ్" }
+    ] }) : await hfAsk(q);
     if (field === "name") {
       d.name = hfCleanName(answer);
       if (d.name) break;
@@ -2359,7 +2123,21 @@ async function hfAskField(field) {
     } else if (field === "reason") {
       const parsed = parseSentence(answer);
       d.reason = parsed.reason || String(answer).replace(/[.,]$/, "").trim();
+      // Reason may reveal the category (e.g. parcel -> delivery partner);
+      // it is still confirmed in the next category question.
+      const hinted = parseCategory(answer, "");
+      if (hinted) d.category = hinted;
       if (d.reason) break;
+    } else if (field === "category") {
+      const cat = parseCategory(answer, "");
+      if (cat) {
+        d.category = cat; d.categoryConfirmed = true;
+        entry.mode = { visitor: "Visitor", delivery: "Delivery", service: "Service", cab: "Cab" }[cat];
+        entry.category = cat;
+        break;
+      }
+      await hfSpeak(lang === "te" ? "దయచేసి సందర్శకుడు, డెలివరీ పార్ట్‌నర్, సర్వీస్ లేదా క్యాబ్ అని చెప్పండి."
+                                  : "Please say visitor, delivery partner, service, or cab.");
     }
     hfSaveDraft();
   }
@@ -2416,11 +2194,10 @@ async function hfSubmitAndWait() {
   $("#fName").value = d.name; $("#fFlat").value = d.flat; $("#fPhone").value = d.phone;
   $("#fVehicle").value = d.vehicle || ""; $("#fReason").value = d.reason;
   entry.category = d.category; entry.direction = d.direction; entry.transcript = hf.transcript;
-  if (sensor.recording) { entry.clipId = sensor.clipId; sensor.pendingVisitId = entry.draftVisitId; }
   $("#submitEntryBtn").click();
   reloadDB();
   const submitted = db.visits.find((x) => x.id === entry.draftVisitId);
-  if (submitted && submitted.status === "waiting") await hfSpeak(hfT().waiting);
+  if (submitted && submitted.status === "waiting") await hfSpeak(hfT().submitted);
   const visitId = entry.draftVisitId;
   let announcedWait = true;
   for (let i = 0; i < 900; i++) {
@@ -2470,9 +2247,6 @@ async function hfVerifyResident(flatObj) {
 }
 function hfFinishMovement(record, resultHtml) {
   record.transcript = hf.transcript.slice();
-  record.clipIds = [...new Set([...(record.clipIds || []),
-    ...(sensor.recording && sensor.clipId ? [sensor.clipId] : [])])];
-  if (sensor.recording) sensor.pendingVisitId = record.id;
   db.visits = [record, ...db.visits.filter((v) => v.id !== record.id)];
   saveDB(); updateInsideCount();
   hfSetStage("result");
@@ -2501,9 +2275,9 @@ async function hfOwnerInFlow() {
   const record = {
     id: entry.draftVisitId, code: entry.draftCode, mode: "Resident",
     category: "flat-owner", direction: "in", name: d.name, flat: d.flat, phone: d.phone,
-    vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "", audio: "",
+    vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "",
     status: "inside", denyReason: "", guestPass: false, passStatus: "active", passIssuedAt: Date.now(), passUsedAt: null,
-    handsFree: true, transcript: hf.transcript.slice(), clipIds: entry.clipId ? [entry.clipId] : [],
+    handsFree: true, transcript: hf.transcript.slice(),
     approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: Date.now(), exitAt: null
   };
   hfFinishMovement(record, `<div class="result-emoji">🏠</div><h2>${lang === "te" ? "ఇంటికి స్వాగతం" : "Welcome home"}</h2>
@@ -2546,9 +2320,9 @@ async function hfOutFlow() {
     const record = {
       id: entry.draftVisitId, code: entry.draftCode, mode: "Resident",
       category: "flat-owner", direction: "out", name: d.name, flat: d.flat, phone: d.phone,
-      vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "", audio: "",
+      vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "",
       status: "exited", denyReason: "", guestPass: false, passStatus: "exited", passUsedAt: now,
-      handsFree: true, transcript: hf.transcript.slice(), clipIds: entry.clipId ? [entry.clipId] : [],
+      handsFree: true, transcript: hf.transcript.slice(),
       approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: null, exitAt: now
     };
     hfFinishMovement(record, `<div class="result-emoji">👋</div><h2>${lang === "te" ? "వీడ్కోలు" : "Goodbye"}</h2>
@@ -2592,9 +2366,8 @@ async function hfOutFlow() {
       id: entry.draftVisitId, code: visit.code, mode: visit.mode,
       category: d.category, direction: "out", name: visit.name, flat: visit.flat, phone: visit.phone,
       vehicle: visit.vehicle || "", reason: visit.reason, photo: entry.photo || visit.photo || "",
-      idPhoto: "", audio: "", status: "exited", denyReason: "", guestPass: !!visit.guestPass,
+      idPhoto: "", status: "exited", denyReason: "", guestPass: !!visit.guestPass,
       passStatus: "exited", passUsedAt: now, handsFree: true, transcript: hf.transcript.slice(),
-      clipIds: entry.clipId ? [entry.clipId] : [], approvalDeadline: null,
       createdAt: entry.draftCreatedAt, entryAt: visit.entryAt, exitAt: now, linkedVisitId: visit.id
     };
     hfFinishMovement(record, `<div class="result-emoji">👋</div><h2>${lang === "te" ? "వీడ్కోలు" : "Goodbye"}</h2>
@@ -2640,43 +2413,16 @@ async function hfVisitorFlow(branch) {
   }
   entry.category = d.category;
   hfSetStage("collecting");
-  // Exact order: details (name, phone for record) -> flat/room -> why -> confirm -> approval -> entry pass
+  // Exact order after photo capture: name -> room/flat -> reason ->
+  // category (visitor / delivery partner / service / cab) -> mobile.
+  // After the mobile answer, details submit AUTOMATICALLY (no tap).
   await hfAskField("name");
-  await hfAskField("phone");
   await hfAskField("flat");
   await hfAskField("reason");
-  // Confirm summary aloud; correction loop
-  while (true) {
-    hfSetStage("confirm");
-    const a = await hfAsk(hfT().confirm(d), {
-      options: [
-        { value: "yes", label: "✅ Yes, correct", sub: "అవును, సరైనది" },
-        { value: "no", label: "✏️ No, correct it", sub: "కాదు, సరిచేయండి" }
-      ]
-    });
-    const yn = detectYesNo(a);
-    if (yn === "yes") break;
-    if (yn === "no") {
-      const which = await hfAsk(hfT().whichCorrect, {
-        options: [
-          { value: "name", label: "Name", sub: "పేరు" }, { value: "flat", label: "Flat", sub: "ఫ్లాట్" },
-          { value: "phone", label: "Phone", sub: "ఫోన్" }, { value: "reason", label: "Reason", sub: "కారణం" }
-        ]
-      });
-      const field = correctionField(which) || (["name", "flat", "phone", "reason"].includes(which) ? which : "");
-      if (field) {
-        d[field] = "";
-        await hfAskField(field);
-      } else {
-        d.name = ""; d.flat = ""; d.reason = "";
-        await hfAskField("name"); await hfAskField("flat"); await hfAskField("reason");
-      }
-      continue;
-    }
-    // unclear: treat as correction attempt / repeat confirm
-  }
-  await hfPhotoStep();
-  await hfSubmitAndWait();
+  await hfAskField("category");
+  await hfAskField("phone");
+  await hfPhotoStep(); // ID photo only, if required; face photo already captured first
+  await hfSubmitAndWait(); // automatic submit -> flat-owner permission -> entry pass
 }
 
 // CAPTURE FIRST: person appears -> auto-capture photo -> only then ask details.
@@ -2708,7 +2454,7 @@ async function hfCaptureFirst() {
       entry.photoCapturedAt = Date.now();
       $("#hfPhoto").src = entry.photo; $("#hfPhoto").classList.remove("hidden");
       $("#hfQuestion").textContent = "✅ " + hfT().photoCaptured;
-      hfSaveDraft(); // draft saved WITH photo + timestamp + clip, before details
+      hfSaveDraft(); // draft saved WITH photo + timestamp, before details
       await hfSpeak(hfT().photoCaptured);
       return true;
     }
@@ -2736,8 +2482,8 @@ async function startHandsFree(source = "auto") {
   hf.transcript = [];
   hf.details = { name: "", flat: "", phone: "", reason: "", vehicle: "", category: "", direction: "" };
   hf.stillPrompted = false; hf.personLeftPending = false;
-  entry = { mode: "Visitor", photo: "", idPhoto: "", audio: "", guestPass: null,
-    clipId: null, handsFree: true, transcript: hf.transcript,
+  entry = { mode: "Visitor", photo: "", idPhoto: "", guestPass: null,
+    handsFree: true, transcript: hf.transcript,
     category: "", direction: "", draftVisitId: uid(), draftCode: genPassCode(), draftCreatedAt: Date.now() };
   // UI reset + open
   $("#hfOverlay").classList.remove("hidden");
@@ -2748,17 +2494,10 @@ async function startHandsFree(source = "auto") {
   hfSetStage("greeting"); hfRenderTranscript(); hfRenderChecklist();
   const video = $("#hfVideo");
   if (sensor.stream) { video.srcObject = sensor.stream; video.play().catch(() => {}); }
-  // 1) Start sensor video recording; photo capture is step one in the try
-  //    block below, BEFORE greeting or any detail question.
+  // Sensor watches for a person and captures a photo only — no video
+  // recording. Photo capture is step one below, before any question.
   if (db.settings.sensor && !sensor.stream) await startSensor();
-  if (sensor.stream) {
-    video.srcObject = sensor.stream; video.play().catch(() => {});
-    if (!sensor.recording) {
-      sensor.state = "recording";
-      startRecording(source === "manual" ? "manual" : "motion");
-    }
-    entry.clipId = sensor.clipId;
-  }
+  if (sensor.stream) { video.srcObject = sensor.stream; video.play().catch(() => {}); }
   hfSaveDraft();
   // Person-left monitor
   clearInterval(hf.monitor);
@@ -2870,7 +2609,7 @@ function hfSensorTick(person, now) {
   if (!db.settings.autoVoice || !db.settings.handsFreeEnabled) return;
   if (hf.needLeave || now < hf.cooldownUntil) return;
   if (person && sensor.personSince && now - sensor.personSince >= 1000 &&
-      (sensor.state === "detected" || sensor.state === "recording")) {
+      (sensor.state === "detected" || sensor.state === "present")) {
     startHandsFree("auto");
   }
 }
@@ -2883,7 +2622,7 @@ function updateHandsFreeUI() {
   status.textContent = hf.active
     ? "🎙️ Voice conversation in progress…"
     : db.settings.handsFreeEnabled && db.settings.autoVoice
-      ? "✅ Automatic voice is ON. When a person comes to the gate, GateBook will capture the photo, start video, ask by voice, listen, ask the flat owner and issue the entry pass — no tapping needed. Keep this gate screen open."
+      ? "✅ Automatic voice is ON. When a person comes to the gate, GateBook will capture the photo, ask by voice, listen, ask the flat owner and issue the entry pass — no tapping needed. Keep this gate screen open."
       : "When a person comes to the gate, GateBook will automatically ask by voice, listen to the answers, ask the flat owner, and issue the entry pass — no tapping needed.";
 }
 async function enableHandsFree() {
@@ -2961,7 +2700,6 @@ show("gate");
 updateSensorUI();
 updateHandsFreeUI();
 $("#hfLangBtn").textContent = lang === "en" ? "తెలుగు" : "English";
-cleanupOldClips().catch(() => {});
 if (db.settings.sensor && navigator.permissions?.query) {
   navigator.permissions.query({ name: "camera" })
     .then((perm) => { if (perm.state === "granted") startSensor(); })
