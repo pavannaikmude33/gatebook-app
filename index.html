@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GateBook — Smart Apartment Gate</title>
-<meta name="description" content="GateBook: hands-free automatic voice entry when a person arrives, OTP verification, camera photo, flat-owner permission, sensor-triggered video recording and QR exit pass for apartment gates.">
+<meta name="description" content="GateBook entry pass system: hands-free automatic voice entry when a person arrives, camera photo capture, flat-owner permission, sensor-triggered video recording and QR entry pass for apartment gates.">
 <meta name="theme-color" content="#07332f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2307332f'/%3E%3Cpath d='M28 82V34a22 22 0 0 1 44 0v48h-14V34a8 8 0 0 0-16 0v48z' fill='%23f2a93b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
@@ -54,7 +54,7 @@
         <h3 style="margin:0">🎙️ Hands-free voice entry</h3>
         <label class="check hf-toggle"><input type="checkbox" id="hfToggle"> Automatic voice ON</label>
       </div>
-      <p class="muted" id="hfGateStatus">When a person comes to the gate, GateBook will automatically ask by voice, listen to the answers, verify OTP, ask the flat owner, and save the entry — no tapping needed.</p>
+      <p class="muted" id="hfGateStatus">When a person comes to the gate, GateBook will capture the photo, automatically ask by voice, listen to the answers, ask the flat owner for permission, and issue an entry pass — no tapping needed.</p>
       <div class="row gap wrap-row">
         <button id="hfEnableBtn" class="btn btn-amber big" type="button">🎙️ Enable hands-free voice</button>
         <button id="hfStartNowBtn" class="btn btn-teal" type="button">▶ Start voice entry now (test)</button>
@@ -108,9 +108,8 @@
     <ol class="timeline" id="timeline">
       <li data-step="photo" class="on"><span>1</span><em data-i18n="stPhoto">Photo</em></li>
       <li data-step="speak"><span>2</span><em data-i18n="stSpeak">Speak</em></li>
-      <li data-step="otp"><span>3</span><em data-i18n="stOtp">OTP</em></li>
-      <li data-step="approval"><span>4</span><em data-i18n="stApproval">Approval</em></li>
-      <li data-step="pass"><span>5</span><em data-i18n="stPass">Pass</em></li>
+      <li data-step="approval"><span>3</span><em data-i18n="stApproval">Approval</em></li>
+      <li data-step="pass"><span>4</span><em data-i18n="stPass">Entry Pass</em></li>
     </ol>
 
     <div id="entryStepSpeak" class="entry-step">
@@ -133,35 +132,13 @@
         <h3 data-i18n="checkDetails">Check your details</h3>
         <label><span data-i18n="fName">Full name</span><input id="fName" required autocomplete="name"></label>
         <label><span data-i18n="fFlat">Flat number</span><select id="fFlat" required></select></label>
-        <label><span data-i18n="fPhone">Phone (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="13" required autocomplete="tel"></label>
+        <label><span data-i18n="fPhone">Phone (10 digits)</span><input id="fPhone" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="For record / contact only"></label>
         <label><span data-i18n="fVehicle">Vehicle number (if any)</span><input id="fVehicle" placeholder="TS09AB1234"></label>
         <label class="wide"><span data-i18n="fReason">Reason for visit</span><input id="fReason" required placeholder="Visiting friend / parcel delivery / AC repair"></label>
+        <label class="wide hidden" id="residentPinBox"><span>Resident PIN (flat owner entry)</span><input id="fResidentPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Your resident PIN"></label>
         <p id="detailsError" class="error wide" role="alert"></p>
         <div class="wide row end"><button class="btn btn-amber big" type="submit"><span data-i18n="continuePhoto">Continue</span> →</button></div>
       </form>
-    </div>
-
-    <div id="entryStepOtp" class="entry-step hidden">
-      <h2>📱 <span data-i18n="otpTitle">Verify your phone with OTP</span></h2>
-      <p class="muted"><span data-i18n="otpHint">We sent a 6-digit OTP to</span> <strong id="otpPhoneShown"></strong>. <span data-i18n="otpHint2">It expires in 5 minutes.</span></p>
-      <div class="grid-2">
-        <form id="otpForm" class="card stack">
-          <label><span data-i18n="otpCode">Enter OTP</span>
-            <input id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit OTP" class="otp-input"></label>
-          <p id="otpError" class="error" role="alert"></p>
-          <p id="otpAttempts" class="muted" role="status"></p>
-          <div class="row gap wrap-row">
-            <button class="btn btn-amber big" type="submit"><span data-i18n="otpVerify">Verify OTP</span> →</button>
-            <button class="btn btn-ghost" type="button" id="otpResendBtn" disabled>Resend OTP</button>
-          </div>
-          <button class="btn btn-ghost" type="button" id="otpBackBtn">← <span data-i18n="back">Back</span></button>
-        </form>
-        <div class="card sms-inbox" aria-label="Demo SMS inbox">
-          <h3>📩 Demo SMS inbox <span class="badge wait">DEMO</span></h3>
-          <p class="muted">No SMS provider is connected in this demo build, so the OTP that would arrive by SMS is shown here instead. Real SMS needs MSG91/Twilio keys on a server (see README).</p>
-          <div id="demoSmsBox" class="sms-bubble">Waiting for OTP…</div>
-        </div>
-      </div>
     </div>
 
     <div id="entryStepPhoto" class="entry-step hidden">
@@ -278,20 +255,6 @@
         <label><span data-i18n="resPin">Resident PIN</span><input id="resPin" type="password" inputmode="numeric" maxlength="8" required></label>
         <p id="resLoginError" class="error" role="alert"></p>
         <button class="btn btn-teal big" type="submit" data-i18n="login">Login</button>
-      </form>
-      <hr>
-      <h3 style="margin:.4rem 0">📱 Login with OTP instead</h3>
-      <p class="muted">Use the phone number registered for your flat. Demo build shows the OTP in a Demo SMS inbox — no real SMS is sent.</p>
-      <form id="residentOtpForm" class="stack">
-        <label><span data-i18n="fFlat">Flat number</span><select id="resOtpFlat"></select></label>
-        <label>Registered phone<input id="resOtpPhone" inputmode="numeric" maxlength="13" placeholder="10-digit phone"></label>
-        <div class="row gap wrap-row">
-          <button class="btn btn-ghost" type="button" id="resOtpSendBtn">Send OTP</button>
-        </div>
-        <div id="resDemoSms" class="sms-bubble hidden"></div>
-        <label>OTP<input id="resOtpInput" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" class="otp-input"></label>
-        <p id="resOtpError" class="error" role="alert"></p>
-        <button class="btn btn-amber big" type="submit">Verify OTP &amp; login</button>
       </form>
     </div>
     <div id="residentHome" class="hidden">
@@ -440,12 +403,11 @@
       <div id="atab-settings" class="atab hidden">
         <form id="settingsForm" class="card stack narrow">
           <h3>Gate settings</h3>
-          <label class="check"><input type="checkbox" id="setApproval" checked disabled> 🔒 Flat-owner approval is mandatory for every non-resident entry (visitor, delivery, cab, service) — always on, cannot be switched off. Flat owners entering their own flat verify by PIN/OTP instead.</label>
+          <label class="check"><input type="checkbox" id="setApproval" checked disabled> 🔒 Flat-owner approval is mandatory for every non-resident entry (visitor, delivery, cab, service) — always on, cannot be switched off. Flat owners entering their own flat verify by resident PIN instead. Phone numbers are recorded for contact and blocked-number checks only.</label>
           <label class="check"><input type="checkbox" id="setAdminCanApprove"> Admin can approve if flat owner is unavailable (recorded as approver = admin; default off — only the flat owner approves)</label>
           <label class="check"><input type="checkbox" id="setIdVisitor"> ID card photo required — Visitor &amp; Service Staff</label>
           <label class="check"><input type="checkbox" id="setIdDelivery"> ID card photo required — Delivery &amp; Cab</label>
           <label class="check"><input type="checkbox" id="setAudio"> Voice note recording</label>
-          <label class="check"><input type="checkbox" id="setOtp"> OTP verification required for visitors (demo SMS inbox until an SMS provider is connected)</label>
           <label>Flat-owner permission timeout (seconds)
             <select id="setApprovalTimeout"><option value="60">60</option><option value="120">120</option><option value="300">300</option></select></label>
           <p class="muted">🔒 If the flat owner does not respond in time, entry is <strong>declined</strong> ("Declined. Your permission is rejected.") — there is no auto-allow.</p>
@@ -498,11 +460,10 @@
       </div>
     </div>
     <ol class="timeline hf-timeline" id="hfTimeline">
-      <li data-hfstep="collecting"><span>1</span><em>Speak</em></li>
-      <li data-hfstep="otp"><span>2</span><em>OTP</em></li>
-      <li data-hfstep="photo"><span>3</span><em>Photo</em></li>
-      <li data-hfstep="approval"><span>4</span><em>Approval</em></li>
-      <li data-hfstep="result"><span>5</span><em>Pass</em></li>
+      <li data-hfstep="photo"><span>1</span><em>Photo</em></li>
+      <li data-hfstep="collecting"><span>2</span><em>Speak / Details</em></li>
+      <li data-hfstep="approval"><span>3</span><em>Approval</em></li>
+      <li data-hfstep="result"><span>4</span><em>Entry Pass</em></li>
     </ol>
     <div class="hf-grid">
       <div class="hf-main">
@@ -511,7 +472,6 @@
         <h2 id="hfQuestion" class="hf-question">Welcome to GateBook</h2>
         <p id="hfHeard" class="hf-heard" aria-live="polite"></p>
         <div id="hfOptions" class="hf-options hidden"></div>
-        <div id="hfDemoSms" class="sms-bubble hidden"></div>
         <div id="hfResult" class="hf-result hidden"></div>
         <form id="hfTypedForm" class="hf-typed">
           <label class="sr" for="hfTyped">Type your answer instead</label>
