@@ -198,3 +198,44 @@ h2{font-size:clamp(1.4rem,3vw,2rem)}
 .wait-countdown{font-size:1.25rem;font-weight:900;color:var(--amber-dark)}
 .clip-row video{width:180px;max-width:100%;border-radius:12px;background:#10201e}
 @media (max-width:820px){.sensor-grid{grid-template-columns:1fr}}
+
+/* Hands-free automatic voice entry */
+.handsfree-card{border-top:8px solid var(--amber);background:linear-gradient(180deg,#fffaf0,#fff)}
+.hf-toggle{font-weight:900}
+.hf-overlay{position:fixed;inset:0;z-index:80;background:radial-gradient(circle at 20% 0,#0d5a52,#07332f 55%,#04211e);color:#fff;overflow:auto;padding:1rem}
+.hf-shell{max-width:1280px;margin:0 auto}
+.hf-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.hf-head strong{font-size:1.6rem;margin-right:.7rem}.hf-head span{opacity:.85}
+.hf-timeline{margin:1rem 0}.hf-timeline li{color:#cfe8e2}.hf-timeline li span{background:rgba(255,255,255,.16);color:#fff}
+.hf-timeline li.on{color:#fff}.hf-timeline li.on span{background:var(--amber);color:#231600}
+.hf-timeline li.done span{background:#2e9e6b;color:#fff}
+.hf-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:1rem;align-items:start}
+.hf-main,.hf-side{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:1.2rem;backdrop-filter:blur(8px)}
+.hf-orb{width:118px;height:118px;margin:.4rem auto;border-radius:50%;display:grid;place-items:center;font-size:3.4rem;background:radial-gradient(circle,#ffe1a1,#f2a93b 62%,#c97b12);box-shadow:0 0 0 0 rgba(242,169,59,.55)}
+.hf-orb.listening{animation:hfpulse 1.2s infinite}.hf-orb.speaking{animation:hfspeak .7s infinite alternate}
+@keyframes hfpulse{0%{box-shadow:0 0 0 0 rgba(242,169,59,.55)}100%{box-shadow:0 0 0 34px rgba(242,169,59,0)}}
+@keyframes hfspeak{from{transform:scale(1)}to{transform:scale(1.07)}}
+.hf-status{text-align:center;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#ffe1a1}
+.hf-question{text-align:center;font-size:clamp(1.8rem,4.5vw,3.2rem);line-height:1.18;margin:.6rem 0}
+.hf-heard{text-align:center;font-size:1.25rem;min-height:1.8em;color:#dff5ef}
+.hf-typed{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.hf-typed input{flex:1 1 260px;font-size:1.15rem;padding:.9rem 1rem;border-radius:14px;border:0}
+.hf-uploads{margin-top:.8rem}.hf-uploads .btn{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.3)}
+.hf-cam{aspect-ratio:16/9;background:#10201e}.hf-cam video{width:100%;height:100%;object-fit:cover}
+.hf-photos{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin:.7rem 0}
+.hf-photos figure{margin:0;text-align:center}.hf-photos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;background:rgba(255,255,255,.12)}
+.hf-checklist{list-style:none;padding:0;margin:.4rem 0 1rem;display:grid;gap:.45rem}
+.hf-checklist li{background:rgba(255,255,255,.1);border-radius:12px;padding:.55rem .8rem}
+.hf-checklist li.done{border-left:6px solid #2e9e6b}.hf-checklist li.missing{opacity:.75;border-left:6px solid var(--amber)}
+.hf-transcript{max-height:300px;overflow:auto;display:grid;gap:.5rem}
+.hf-bubble{border-radius:16px;padding:.65rem .85rem;line-height:1.4}.hf-bubble small{display:block;opacity:.7}
+.hf-bubble.app{background:#fff;color:#12312d;margin-right:2rem}.hf-bubble.visitor{background:#f2a93b;color:#231600;margin-left:2rem}
+.hf-result{text-align:center;background:#fff;color:#12312d;border-radius:20px;padding:1rem;margin:1rem 0}
+.hf-result .qr-box{display:flex;justify-content:center;margin:.7rem}
+.hf-overlay .sms-bubble{color:#12312d;margin:.8rem 0}
+@media (max-width:900px){.hf-grid{grid-template-columns:1fr}.hf-question{font-size:2rem}.hf-orb{width:92px;height:92px}}
+.hf-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;margin:1rem 0}
+.hf-option{border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:20px;padding:1.1rem .8rem;font-size:1.15rem;font-weight:900;cursor:pointer}
+.hf-option small{display:block;font-weight:600;opacity:.85;margin-top:.3rem}
+.hf-option:active,.hf-option:focus-visible{background:var(--amber);color:#231600;outline:none}
+
+.modal-card .hf-bubble.app{background:#eef6f3;border:1px solid #d7e8e2}

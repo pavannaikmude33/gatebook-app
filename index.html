@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GateBook — Smart Apartment Gate</title>
-<meta name="description" content="GateBook: one-sentence voice entry, OTP verification, camera photo, flat-owner permission, sensor-triggered video recording and QR exit pass for apartment gates.">
+<meta name="description" content="GateBook: hands-free automatic voice entry when a person arrives, OTP verification, camera photo, flat-owner permission, sensor-triggered video recording and QR exit pass for apartment gates.">
 <meta name="theme-color" content="#07332f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2307332f'/%3E%3Cpath d='M28 82V34a22 22 0 0 1 44 0v48h-14V34a8 8 0 0 0-16 0v48z' fill='%23f2a93b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
@@ -47,6 +47,19 @@
       <button class="tile tile-service" data-mode="Service"><span class="tile-icon">🛠️</span><strong data-i18n="mService">Service Staff</strong><small data-i18n="mServiceSub">Repair, maid, plumber</small></button>
       <button class="tile tile-resident" data-mode="Resident"><span class="tile-icon">🏠</span><strong data-i18n="mResident">Resident In / Out</strong><small data-i18n="mResidentSub">I live here</small></button>
       <button class="tile tile-exit" id="exitTile"><span class="tile-icon">🚪</span><strong data-i18n="mExit">Exit with QR / Code</strong><small data-i18n="mExitSub">Show your entry pass</small></button>
+    </div>
+
+    <div class="card handsfree-card" id="handsFreeCard">
+      <div class="row between wrap-row">
+        <h3 style="margin:0">🎙️ Hands-free voice entry</h3>
+        <label class="check hf-toggle"><input type="checkbox" id="hfToggle"> Automatic voice ON</label>
+      </div>
+      <p class="muted" id="hfGateStatus">When a person comes to the gate, GateBook will automatically ask by voice, listen to the answers, verify OTP, ask the flat owner, and save the entry — no tapping needed.</p>
+      <div class="row gap wrap-row">
+        <button id="hfEnableBtn" class="btn btn-amber big" type="button">🎙️ Enable hands-free voice</button>
+        <button id="hfStartNowBtn" class="btn btn-teal" type="button">▶ Start voice entry now (test)</button>
+      </div>
+      <p class="privacy-note" style="text-align:left">One tap is needed the first time so the browser can allow microphone, camera and speaker. After that, it watches automatically. Chrome is recommended.</p>
     </div>
 
     <div class="card sensor-card" id="sensorCard">
@@ -377,7 +390,9 @@
           <div class="filters">
             <label>Date<input type="date" id="histDate"></label>
             <label>Flat<select id="histFlat"><option value="">All flats</option></select></label>
-            <label>Status<select id="histStatus"><option value="">All</option><option value="waiting">Waiting</option><option value="inside">Inside</option><option value="exited">Exited</option><option value="denied">Denied</option></select></label>
+            <label>Category<select id="histCategory"><option value="">All</option><option value="visitor">Visitor</option><option value="flat-owner">Flat owner</option><option value="delivery">Delivery</option><option value="service">Service</option><option value="cab">Cab</option></select></label>
+            <label>Direction<select id="histDirection"><option value="">All</option><option value="in">Coming in</option><option value="out">Going out</option></select></label>
+            <label>Status<select id="histStatus"><option value="">All</option><option value="waiting">Waiting</option><option value="inside">Inside</option><option value="exited">Exited</option><option value="denied">Denied</option><option value="abandoned">Abandoned</option><option value="incomplete">Incomplete (voice in progress)</option></select></label>
             <label>Search<input type="search" id="histSearch" placeholder="Name or phone"></label>
             <button class="btn btn-teal" id="exportCsvBtn">⬇ Export CSV</button>
           </div>
@@ -440,6 +455,13 @@
           <label>Delete video clips older than (days)
             <select id="setClipRetention"><option value="7">7</option><option value="30">30</option><option value="90">90</option></select></label>
           <hr>
+          <h4 style="margin:.2rem 0">🎙️ Hands-free automatic voice</h4>
+          <label class="check"><input type="checkbox" id="setAutoVoice"> Automatic voice conversation when a person arrives at the gate</label>
+          <label>Voice question wait time (seconds, repeated once if no answer)
+            <select id="setHfTimeout"><option value="5">5</option><option value="8">8</option><option value="12">12</option></select></label>
+          <label>Greeting text (leave empty for default English/Telugu greeting)
+            <input id="setGreeting" placeholder="Welcome to GateBook."></label>
+          <hr>
           <label>Overstay warning after (hours)
             <select id="setOverstay"><option>4</option><option>8</option><option>12</option><option>24</option></select></label>
           <label>Default language
@@ -457,6 +479,61 @@
   </section>
 </main>
 
+<div id="hfOverlay" class="hf-overlay hidden" role="dialog" aria-modal="true" aria-label="Hands-free voice entry">
+  <div class="hf-shell">
+    <div class="hf-head">
+      <div><strong>GateBook</strong><span id="hfStageLabel">Hands-free voice entry</span></div>
+      <div class="row gap">
+        <span id="hfRec" class="rec-badge hidden">● REC <span id="hfRecTime">0:00</span></span>
+        <button id="hfLangBtn" class="lang-btn" type="button">తెలుగు</button>
+        <button id="hfCancelBtn" class="btn btn-danger big" type="button">✕ Cancel</button>
+      </div>
+    </div>
+    <ol class="timeline hf-timeline" id="hfTimeline">
+      <li data-hfstep="collecting"><span>1</span><em>Speak</em></li>
+      <li data-hfstep="otp"><span>2</span><em>OTP</em></li>
+      <li data-hfstep="photo"><span>3</span><em>Photo</em></li>
+      <li data-hfstep="approval"><span>4</span><em>Approval</em></li>
+      <li data-hfstep="result"><span>5</span><em>Pass</em></li>
+    </ol>
+    <div class="hf-grid">
+      <div class="hf-main">
+        <div id="hfOrb" class="hf-orb" aria-hidden="true">🎙️</div>
+        <p id="hfStatus" class="hf-status" role="status">Watching for a person…</p>
+        <h2 id="hfQuestion" class="hf-question">Welcome to GateBook</h2>
+        <p id="hfHeard" class="hf-heard" aria-live="polite"></p>
+        <div id="hfOptions" class="hf-options hidden"></div>
+        <div id="hfDemoSms" class="sms-bubble hidden"></div>
+        <div id="hfResult" class="hf-result hidden"></div>
+        <form id="hfTypedForm" class="hf-typed">
+          <label class="sr" for="hfTyped">Type your answer instead</label>
+          <input id="hfTyped" autocomplete="off" placeholder="Type answer here if voice does not work…">
+          <button class="btn btn-amber" type="submit">Send</button>
+          <button class="btn btn-teal" type="button" id="hfRetryBtn">🎙️ Try voice again</button>
+        </form>
+        <div class="row gap wrap-row hf-uploads">
+          <label class="btn btn-ghost file-btn">Upload photo<input id="hfPhotoUpload" type="file" accept="image/*" capture="user" hidden></label>
+          <label class="btn btn-ghost file-btn">Upload ID card<input id="hfIdUpload" type="file" accept="image/*" capture="environment" hidden></label>
+          <button id="hfDoneBtn" class="btn btn-amber big hidden" type="button">Done</button>
+        </div>
+      </div>
+      <aside class="hf-side">
+        <div class="cam-frame hf-cam">
+          <video id="hfVideo" playsinline muted></video>
+          <div id="hfCamMsg" class="sensor-idle-msg">Gate camera</div>
+        </div>
+        <div class="hf-photos">
+          <figure><img id="hfPhoto" class="hidden" alt="Visitor photo"><figcaption>Photo</figcaption></figure>
+          <figure><img id="hfIdPhoto" class="hidden" alt="ID card photo"><figcaption>ID card</figcaption></figure>
+        </div>
+        <h3>Details</h3>
+        <ul id="hfChecklist" class="hf-checklist"></ul>
+        <h3>Conversation</h3>
+        <div id="hfTranscript" class="hf-transcript" aria-live="polite"></div>
+      </aside>
+    </div>
+  </div>
+</div>
 <div id="visitModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Visitor record">
   <div class="modal-card">
     <button class="modal-close" id="visitModalClose" aria-label="Close">✕</button>

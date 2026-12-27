@@ -1,7 +1,9 @@
 # GateBook — Smart Apartment Gate
 
 A unique apartment gate visitor app built around a different idea:
-**one sentence in, OTP verified, flat-owner permission, one QR pass out** —
+**a person arrives and the gate itself starts talking** — it captures
+the photo, starts sensor video, asks by voice who they are, listens to
+the answers, verifies OTP, asks the flat owner, and saves everything —
 plus a **gate sensor camera that records video only when a person is
 present** and never records an empty gate.
 
@@ -9,7 +11,75 @@ Plain HTML/CSS/JS, zero build step, deployable on Vercel as a static site.
 QR generation/scanning use small CDN libraries (qrcodejs, jsQR) with a
 typed pass-code fallback if they or the camera are unavailable.
 
-## How entry works (in order)
+## Hands-free automatic voice entry (exact flow)
+
+Tap **🎙️ Enable hands-free voice** on the gate screen once. That one tap
+is required by the browser so it can allow microphone, camera and
+speaker; after that it works automatically (the enabled state is saved,
+and on reload it resumes watching when camera permission is already
+granted). Keep the gate screen open on the tablet. **Chrome is
+recommended**, and speech recognition needs internet.
+
+When a person comes to the gate, with **no tapping**:
+
+1. **Capture first** — the sensor detects the person (~1s sustained),
+   immediately captures the face photo and starts sensor video
+   recording (red ● REC). An empty gate is never recorded.
+2. **The app asks first, by voice:** *"Are you coming in as a visitor,
+   are you a flat owner, are you going out, or is it delivery or
+   service?"* (Telugu: *"మీరు లోపలికి వస్తున్న సందర్శకులా, ఫ్లాట్
+   యజమానులా, బయటకు వెళ్తున్నారా, లేదా డెలివరీ లేదా సర్వీసా?"*)
+   Big option cards on screen mirror the question for touch fallback.
+   English, Telugu-roman ("vastunnanu", "nenu owner", "bayataki
+   veltunnanu", "parcel") and Telugu script answers are understood.
+   An unclear answer repeats the question once, then offers touch/type.
+3. **Branch by answer:**
+   - **Visitor coming in** — asks name, phone number, verifies **OTP
+     by voice** (spoken digits, English/Telugu number words), then
+     *"Which flat or room are you going to?"*, then *"Why have you
+     come?"*, confirms the summary aloud (yes/no, correction by
+     field), ID-card photo if required, **flat-owner permission**,
+     then announces access granted/denied and shows the **QR pass**.
+   - **Flat owner coming in** — asks name and flat number, verifies
+     resident **PIN or OTP** by voice, logs a resident entry
+     (`category=flat-owner`, `direction=in`), welcomes them by voice.
+     No owner-permission step.
+   - **Going out** — asks *"visitor or flat owner?"* Visitors say the
+     pass code / last 4 phone digits or show the QR pass to the
+     camera; the original entry is closed and an exit record
+     (`direction=out`, exit time + duration) is saved with a voice
+     goodbye. Flat owners verify PIN/OTP and their exit is logged.
+   - **Delivery / service** — name, phone + OTP, flat/room, reason or
+     company, flat-owner permission (the auto-approve-Delivery setting
+     is respected), QR pass, save.
+4. **All data is maintained** on every record: category
+   (visitor/flat-owner/delivery/service), direction (in/out), captured
+   photo, ID photo, linked video clip, the **full voice Q&A
+   transcript** with timestamps, name, phone, flat/room, reason,
+   OTP-verified flag, approval result, entry/exit timestamps and
+   duration. The entry is saved as a draft from the first answer and
+   updated at each stage. Admin → History filters by category and
+   direction, the dashboard counts today split by category/direction,
+   the record modal shows the transcript, and CSV export includes
+   category, direction, duration and transcript.
+
+Robustness: no-speech repeats a question once, then offers type/tap
+fallback without losing entered data; recognition/mic/TTS failures show
+a clear message and the manual flow still works; if the person leaves
+mid-conversation the app asks *"Are you still there?"* and after 15s
+with no response saves the entry as **abandoned** and returns to
+watching; a cooldown prevents duplicate auto-starts until the person
+leaves or 30s pass; the big **Cancel** button or saying "cancel" stops
+the conversation. Admin → Settings controls auto-voice on/off,
+question wait time, greeting text and language. Spoken phone/OTP/flat
+digits are understood as digits or number words in English and Telugu.
+
+Speech recognition quality varies with accent, noise and internet;
+test with real people on the actual gate tablet. The OTP is still
+demo-delivered (Demo SMS inbox) until MSG91/Twilio is connected
+server-side — see the OTP section below.
+
+## Manual entry flow (tap mode)
 
 1. **Mode tiles** — Visitor, Delivery, Cab/Vehicle, Service Staff,
    Resident In/Out, or Exit with QR/Code. A guest-pass strip accepts a
@@ -118,7 +188,8 @@ reliability in low light.
   flats CRUD with PIN generation/reset, visitor history with filters
   and CSV export (including OTP-verified and linked clips), full
   visitor record (ID card, voice note and video clips are
-  admin-only), 🎥 Video Clips, blocked numbers, settings (OTP,
+  admin-only), 🎥 Video Clips, blocked numbers, settings (hands-free
+  auto-voice, question wait, greeting text, OTP,
   owner-permission timeout/action, sensor + recording, ID rules,
   overstay, audio, language), reports (visitors per day 7/30 days,
   arrival hours, top flats, reasons, average stay), and full data
@@ -142,8 +213,8 @@ First run: open **Admin**, create your admin PIN, then in
 Admin → Flats reset the resident PINs for the sample flats
 (101, 202, 402), add resident phone numbers (needed for resident OTP
 login), or add your real flats. Share each resident PIN privately —
-it is shown only once. On the gate screen, tap **Start sensor** and
-allow camera + microphone; walk in front of the camera to see
+it is shown only once. On the gate screen, tap **🎙️ Enable hands-free voice** (one time)
+and allow camera + microphone; walk in front of the camera to see
 recording start, then step away and watch it stop and save the clip
 under Admin → 🎥 Video Clips.
 
@@ -154,7 +225,7 @@ under Admin → 🎥 Video Clips.
 3. Framework preset: **Other**. No build command, no output directory.
 4. Deploy. Vercel serves HTTPS, so camera/mic/sensor work on the gate
    tablet. Open the live URL on the tablet and allow camera +
-   microphone, then tap **Start sensor**.
+   microphone, then tap **🎙️ Enable hands-free voice** once.
 
 ## Honest production limits
 

@@ -99,7 +99,8 @@ function seedDB() {
     settings: { approval: true, idVisitor: true, idDelivery: false, audio: true, overstay: 8, lang: "en",
       otpRequired: true, approvalTimeout: 120, timeoutAction: "deny",
       sensor: true, sensitivity: "medium", stopSeconds: 10, maxClip: 120,
-      recordMode: "always", clipRetention: 30 }
+      recordMode: "always", clipRetention: 30,
+      autoVoice: true, handsFreeEnabled: false, hfTimeout: 8, greetingText: "" }
   };
 }
 let db;
@@ -173,6 +174,11 @@ function genPassCode() {
   return code;
 }
 function genPin() { return String(Math.floor(1000 + Math.random() * 9000)); }
+function categoryForMode(mode) {
+  return { Visitor: "visitor", Delivery: "delivery", Service: "service", Cab: "cab", Resident: "flat-owner" }[mode] || "visitor";
+}
+function visitCategory(v) { return v.category || categoryForMode(v.mode); }
+function visitDirection(v) { return v.direction || "in"; }
 
 /* ---------- navigation ---------- */
 let currentView = "gate";
@@ -636,7 +642,7 @@ $("#submitEntryBtn").addEventListener("click", () => {
     (prefs.autoDelivery && entry.mode === "Delivery");
   const needsApproval = !autoApproved && !dndDenied;
   const visit = {
-    id: uid(), code: genPassCode(), mode: entry.mode,
+    id: entry.draftVisitId || uid(), code: genPassCode(), mode: entry.mode,
     name: $("#fName").value.trim(), flat: $("#fFlat").value, phone,
     vehicle: $("#fVehicle").value.trim().toUpperCase(), reason: $("#fReason").value.trim(),
     photo: entry.photo, idPhoto: entry.idPhoto, audio: entry.audio,
@@ -644,6 +650,10 @@ $("#submitEntryBtn").addEventListener("click", () => {
     denyReason: blocked ? "blocked" : dndDenied ? "owner-dnd" : "",
     guestPass: !!entry.guestPass,
     otpVerified: !!entry.otpVerified,
+    handsFree: !!entry.handsFree,
+    category: entry.category || categoryForMode(entry.mode),
+    direction: entry.direction || "in",
+    transcript: entry.transcript || [],
     clipIds: entry.clipId ? [entry.clipId] : [],
     approvalDeadline: needsApproval ? Date.now() + db.settings.approvalTimeout * 1000 : null,
     createdAt: Date.now(), entryAt: blocked || dndDenied || needsApproval ? null : Date.now(), exitAt: null
@@ -653,6 +663,7 @@ $("#submitEntryBtn").addEventListener("click", () => {
     const pass = db.passes.find((p) => p.id === entry.guestPass.id);
     if (pass) pass.used = true;
   }
+  db.visits = db.visits.filter((v) => v.id !== visit.id); // replace hands-free draft, if any
   db.visits.unshift(visit);
   saveDB(); updateInsideCount();
   if (visit.status === "waiting") {
@@ -664,7 +675,7 @@ $("#submitEntryBtn").addEventListener("click", () => {
       ${visit.otpVerified ? '<span class="badge inside">📱 OTP verified</span>' : ""}</h4>
       <p>Flat ${esc(visit.flat)} · ${esc(visit.reason)} · 📞 ${esc(visit.phone)}</p>
       <p>Arrived ${fmtTime(visit.createdAt)}</p></div></div>`;
-    speak(lang === "te" ? "ఫ్లాట్ యజమాని అనుమతి కోసం వేచి ఉండండి." : "Please wait for the flat owner to give permission.");
+    if (!globalThis.__gatebookHandsFreeActive) speak(lang === "te" ? "ఫ్లాట్ యజమాని అనుమతి కోసం వేచి ఉండండి." : "Please wait for the flat owner to give permission.");
     clearInterval(waitTimer);
     const waitTick = () => {
       reloadDB();
@@ -703,7 +714,7 @@ function showResult(visit) {
         ? (lang === "te" ? "ఫ్లాట్ యజమాని ఇప్పుడు సందర్శకులను అనుమతించడం లేదు." : "The flat owner is not accepting visitors right now (Do Not Disturb).")
         : (lang === "te" ? "దయచేసి సెక్యూరిటీని సంప్రదించండి." : "Please speak to security at the gate.")}</p>
       <button class="btn btn-teal big" data-nav="gate">${t("back")}</button></div>`;
-    speak(lang === "te" ? "ప్రవేశం నిరాకరించబడింది." : "Access denied.");
+    if (!globalThis.__gatebookHandsFreeActive) speak(lang === "te" ? "ప్రవేశం నిరాకరించబడింది." : "Access denied.");
     return;
   }
   box.innerHTML = `<div class="card result-card granted">
@@ -719,8 +730,9 @@ function showResult(visit) {
   const payload = JSON.stringify({ app: "gatebook", code: visit.code, name: visit.name, flat: visit.flat, at: visit.entryAt });
   if (window.QRCode) new QRCode($("#qrBox"), { text: payload, width: 190, height: 190, correctLevel: QRCode.CorrectLevel.M });
   else $("#qrBox").innerHTML = `<div style="padding:1.4rem;font-weight:800">${esc(visit.code)}</div>`;
-  speak(lang === "te" ? "ప్రవేశం అనుమతించబడింది. బయటకు వెళ్ళేటప్పుడు QR పాస్ చూపించండి."
-                      : "Access granted. Show your QR pass when you leave.");
+  if (!globalThis.__gatebookHandsFreeActive)
+    speak(lang === "te" ? "ప్రవేశం అనుమతించబడింది. బయటకు వెళ్ళేటప్పుడు QR పాస్ చూపించండి."
+                        : "Access granted. Show your QR pass when you leave.");
   updateInsideCount();
 }
 
@@ -822,7 +834,7 @@ const sensor = {
 };
 function sensorRecordAllowed() {
   if (!db.settings.sensor) return false;
-  if (db.settings.recordMode === "entry") return currentView === "entry";
+  if (db.settings.recordMode === "entry") return currentView === "entry" || !!globalThis.__gatebookHandsFreeActive;
   return true; // always-watch at gate
 }
 function fmtElapsed(ms) {
@@ -969,6 +981,7 @@ function sensorTick() {
     sensor.state = next;
     if (next === "idle") sensor.manual = false;
   }
+  if (typeof hfSensorTick === "function") hfSensorTick(person, now);
   updateSensorUI();
 }
 function startRecording(trigger) {
@@ -999,7 +1012,8 @@ function startRecording(trigger) {
     if (entry && currentView === "entry") entry.clipId = sensor.clipId;
   } catch {}
   $("#sensorStatus").textContent = `Person detected (${trigger}) — recording for gate security. It will stop automatically when the person leaves.`;
-  speak(lang === "te" ? "భద్రత కోసం వీడియో రికార్డ్ అవుతోంది." : "Video recording for gate security.");
+  if (!globalThis.__gatebookHandsFreeActive)
+    speak(lang === "te" ? "భద్రత కోసం వీడియో రికార్డ్ అవుతోంది." : "Video recording for gate security.");
   updateSensorUI();
 }
 function stopRecording(reason) {
@@ -1205,7 +1219,8 @@ $("#startScanBtn").addEventListener("click", async () => {
 function statusBadge(v) {
   const over = v.status === "inside" && Date.now() - v.entryAt > db.settings.overstay * 3600000;
   if (over) return `<span class="badge over">⚠ Overstay ${duration(Date.now() - v.entryAt)}</span>`;
-  const map = { waiting:["wait","Waiting"], inside:["inside","Inside"], exited:["exited","Exited"], denied:["denied","Denied"] };
+  const map = { waiting:["wait","Waiting"], inside:["inside","Inside"], exited:["exited","Exited"], denied:["denied","Denied"],
+    abandoned:["exited","Abandoned"], incomplete:["wait","Incomplete"] };
   const [cls, label] = map[v.status] || ["", v.status];
   return `<span class="badge ${cls}">${label}</span>`;
 }
@@ -1213,7 +1228,7 @@ function personCard(v, actions = "") {
   return `<div class="person">
     ${v.photo ? `<img src="${v.photo}" alt="">` : `<img alt="">`}
     <div class="meta"><h4>${esc(v.name)} ${statusBadge(v)}</h4>
-    <p class="muted" style="margin:.15rem 0">Flat ${esc(v.flat)} · ${esc(v.mode)} · ${esc(v.reason)}</p>
+    <p class="muted" style="margin:.15rem 0">Flat ${esc(v.flat)} · ${esc(visitCategory(v))} · ${visitDirection(v) === "out" ? "⬅ Going out" : "➡ Coming in"} · ${esc(v.reason)}</p>
     <p class="muted" style="margin:.15rem 0">📞 ${esc(v.phone)}${v.vehicle ? " · 🚗 " + esc(v.vehicle) : ""}</p>
     <p class="muted" style="margin:.15rem 0">In: ${fmtTime(v.entryAt || v.createdAt)}${v.status === "inside" ? " · " + duration(Date.now() - v.entryAt) : ""}${v.exitAt ? " · Out: " + fmtTime(v.exitAt) : ""}</p>
     <div class="row gap wrap-row">${actions}</div></div></div>`;
@@ -1394,8 +1409,13 @@ function renderAdminHome() {
   const waiting = db.visits.filter((v) => v.status === "waiting");
   const overstay = inside.filter((v) => Date.now() - v.entryAt > db.settings.overstay * 3600000);
   const deniedToday = today.filter((v) => v.status === "denied");
+  const catCount = (c) => today.filter((v) => v.status !== "incomplete" && visitCategory(v) === c).length;
+  const dirCount = (d) => today.filter((v) => v.status !== "incomplete" && visitDirection(v) === d).length;
   $("#adminStats").innerHTML = [
     ["Today's entries", today.length, ""], ["Inside now", inside.length, ""],
+    ["Visitors today", catCount("visitor"), ""], ["Flat owners today", catCount("flat-owner"), ""],
+    ["Delivery today", catCount("delivery"), ""], ["Service today", catCount("service"), ""],
+    ["Coming in today", dirCount("in"), ""], ["Going out today", dirCount("out"), ""],
     ["Waiting approval", waiting.length, waiting.length ? "warn" : ""],
     ["Overstay", overstay.length, overstay.length ? "warn" : ""],
     ["Denied today", deniedToday.length, ""], ["Flats", db.flats.length, ""]
@@ -1475,10 +1495,12 @@ document.addEventListener("click", async (e) => {
 /* history + record modal */
 function filteredHistory() {
   const date = $("#histDate").value, flat = $("#histFlat").value,
-        status = $("#histStatus").value, q = $("#histSearch").value.toLowerCase();
+        status = $("#histStatus").value, q = $("#histSearch").value.toLowerCase(),
+        category = $("#histCategory").value, direction = $("#histDirection").value;
   return db.visits.filter((v) =>
     (!date || new Date(v.createdAt).toISOString().slice(0, 10) === date) &&
     (!flat || v.flat === flat) && (!status || v.status === status) &&
+    (!category || visitCategory(v) === category) && (!direction || visitDirection(v) === direction) &&
     (!q || [v.name, v.phone, v.code].join(" ").toLowerCase().includes(q)));
 }
 function renderHistory() {
@@ -1486,18 +1508,19 @@ function renderHistory() {
   $("#historyList").innerHTML = rows.length ? rows.map((v) => `<div class="visit-row">
     ${v.photo ? `<img src="${v.photo}" alt="">` : `<img alt="">`}
     <div class="meta"><h4>${esc(v.name)} ${statusBadge(v)}</h4>
-    <p>Flat ${esc(v.flat)} · ${esc(v.mode)} · ${esc(v.reason)} · 📞 ${esc(v.phone)}</p>
+    <p>Flat ${esc(v.flat)} · ${esc(visitCategory(v))} · ${visitDirection(v) === "out" ? "⬅ out" : "➡ in"} · ${esc(v.reason)} · 📞 ${esc(v.phone)}</p>
     <p>${fmtTime(v.entryAt || v.createdAt)}${v.exitAt ? " → " + fmtTime(v.exitAt) + " (" + duration(v.exitAt - v.entryAt) + ")" : ""} · ${esc(v.code)}</p></div>
     <button class="btn btn-ghost" data-visit-view="${v.id}">View</button></div>`).join("")
     : `<p class="muted">No visits match these filters.</p>`;
 }
-["histDate", "histFlat", "histStatus", "histSearch"].forEach((id) =>
+["histDate", "histFlat", "histStatus", "histSearch", "histCategory", "histDirection"].forEach((id) =>
   $("#" + id).addEventListener("input", renderHistory));
 $("#exportCsvBtn").addEventListener("click", () => {
-  const rows = [["Name","Flat","Phone","OTP verified","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Pass code","Video clips"]];
+  const rows = [["Name","Flat","Phone","OTP verified","Mode","Reason","Vehicle","Status","Entry","Exit","Duration","Pass code","Video clips","Hands-free","Category","Direction","Transcript"]];
   filteredHistory().forEach((v) => rows.push([v.name, v.flat, v.phone, v.otpVerified ? "yes" : "no", v.mode, v.reason, v.vehicle, v.status,
     v.entryAt ? new Date(v.entryAt).toISOString() : "", v.exitAt ? new Date(v.exitAt).toISOString() : "",
-    v.exitAt && v.entryAt ? duration(v.exitAt - v.entryAt) : "", v.code, (v.clipIds || []).join(" ")]));
+    v.exitAt && v.entryAt ? duration(v.exitAt - v.entryAt) : "", v.code, (v.clipIds || []).join(" "),
+    v.handsFree ? "yes" : "no", visitCategory(v), visitDirection(v), (v.transcript || []).map((m) => `${m.role}: ${m.text}`).join(" | ")]));
   const csv = rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -1516,9 +1539,15 @@ document.addEventListener("click", (e) => {
       <div><p class="muted">ID card (admin only)</p>${v.idPhoto ? `<img src="${v.idPhoto}" alt="ID card">` : "<p>Not captured / deleted after 30 days</p>"}</div>
     </div>
     ${v.audio ? `<p class="muted" style="margin-top:1rem">Voice note (admin only)</p><audio controls src="${v.audio}" style="width:100%"></audio>` : ""}
+    ${(v.transcript && v.transcript.length) ? `<h4 style="margin-top:1rem">🎙️ Voice conversation transcript${v.handsFree ? " (hands-free)" : ""}</h4>
+      <div class="hf-transcript" style="max-height:260px">${v.transcript.map((m) =>
+        `<div class="hf-bubble ${m.role === "visitor" ? "visitor" : "app"}"><small>${m.role === "visitor" ? "Visitor" : "GateBook"} · ${fmtTime(m.at)}</small>${esc(m.text)}</div>`).join("")}</div>` : ""}
     <dl class="kv">
       <dt>Flat</dt><dd>${esc(v.flat)}</dd><dt>Phone</dt><dd>${esc(v.phone)}</dd>
       <dt>Mode</dt><dd>${esc(v.mode)}${v.guestPass ? " (guest pass)" : ""}</dd>
+      <dt>Category</dt><dd>${esc(visitCategory(v))}</dd>
+      <dt>Direction</dt><dd>${visitDirection(v) === "out" ? "⬅ Going out" : "➡ Coming in"}</dd>
+      <dt>Duration</dt><dd>${v.entryAt && v.exitAt ? duration(v.exitAt - v.entryAt) : "—"}</dd>
       <dt>Reason</dt><dd>${esc(v.reason)}</dd><dt>Vehicle</dt><dd>${esc(v.vehicle || "—")}</dd>
       <dt>Pass code</dt><dd>${esc(v.code)}</dd>
       <dt>OTP</dt><dd>${v.otpVerified ? "📱 Phone verified with OTP" : "Not OTP-verified"}</dd>
@@ -1616,6 +1645,9 @@ function renderSettings() {
   $("#setMaxClip").value = String(db.settings.maxClip);
   $("#setRecordMode").value = db.settings.recordMode;
   $("#setClipRetention").value = String(db.settings.clipRetention);
+  $("#setAutoVoice").checked = !!db.settings.autoVoice;
+  $("#setHfTimeout").value = String(db.settings.hfTimeout || 8);
+  $("#setGreeting").value = db.settings.greetingText || "";
 }
 $("#settingsForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1630,8 +1662,14 @@ $("#settingsForm").addEventListener("submit", (e) => {
     stopSeconds: Number($("#setStopSeconds").value),
     maxClip: Number($("#setMaxClip").value),
     recordMode: $("#setRecordMode").value,
-    clipRetention: Number($("#setClipRetention").value)
+    clipRetention: Number($("#setClipRetention").value),
+    autoVoice: $("#setAutoVoice").checked,
+    handsFreeEnabled: !!db.settings.handsFreeEnabled,
+    hfTimeout: Number($("#setHfTimeout").value),
+    greetingText: $("#setGreeting").value.trim()
   };
+  if (!db.settings.autoVoice && typeof hf !== "undefined" && hf.active) cancelHandsFree();
+  if (typeof updateHandsFreeUI === "function") updateHandsFreeUI();
   if (!db.settings.sensor && typeof sensor !== "undefined" && sensor.stream) stopSensor();
   lang = db.settings.lang; saveDB(); applyLang();
   $("#settingsSaved").textContent = "Settings saved ✓";
@@ -1650,6 +1688,1067 @@ $("#resetBtn").addEventListener("click", () => {
   toast("All data reset. Create a new admin PIN to start again.");
 });
 
+
+/* ---------- hands-free automatic voice entry ----------
+   Person arrives -> sensor captures photo + starts video -> app asks by
+   voice FIRST whether they are coming in / flat owner / going out /
+   delivery-service -> customer answers by voice -> details, OTP, flat/room,
+   reason, owner permission -> QR pass. Everything (category, direction,
+   photo, clip link, full Q&A transcript) is saved on the visit record.
+   One tap enables it the first time (browser mic/camera/speaker permission);
+   after that the sensor trigger starts the conversation with no tapping. */
+/* HANDSFREE-LOGIC-START (pure, unit-testable) */
+const HF_DIGIT_WORDS = {
+  zero: "0", oh: "0", o: "0", one: "1", two: "2", three: "3", four: "4", five: "5",
+  six: "6", seven: "7", eight: "8", nine: "9",
+  sunna: "0", shunya: "0", okati: "1", rendu: "2", moodu: "3", mudu: "3",
+  nalugu: "4", naalugu: "4", aidu: "5", ayidu: "5",
+  aaru: "6", aru: "6", edu: "7", yedu: "7", enimidi: "8", yenimidi: "8",
+  tommidi: "9", thommidi: "9", tomidi: "9",
+  "సున్నా": "0", "ఒకటి": "1", "రెండు": "2", "మూడు": "3", "నాలుగు": "4",
+  "ఐదు": "5", "ఆరు": "6", "ఏడు": "7", "ఎనిమిది": "8", "తొమ్మిది": "9",
+  "౦": "0", "౧": "1", "౨": "2", "౩": "3", "౪": "4",
+  "౫": "5", "౬": "6", "౭": "7", "౮": "8", "౯": "9"
+};
+function spokenDigits(text) {
+  const tokens = String(text || "").toLowerCase().replace(/[-,]/g, " ").split(/\s+/).filter(Boolean);
+  let out = "";
+  for (const tok of tokens) {
+    if (/^\d+$/.test(tok)) { out += tok; continue; }
+    if (HF_DIGIT_WORDS[tok] !== undefined) { out += HF_DIGIT_WORDS[tok]; continue; }
+    // mixed token like "otp123456" or Telugu digits inside a token
+    const mixed = tok.replace(/[౦-౯]/g, (c) => HF_DIGIT_WORDS[c]);
+    const digits = mixed.match(/\d+/g);
+    if (digits && /otp|pin|code|phone|number|flat/.test(tok) === false && tok.length <= 12) out += digits.join("");
+  }
+  return out;
+}
+function normalizeSpokenNumbers(text) {
+  return String(text || "").split(/(\s+)/).map((tok) => {
+    const key = tok.toLowerCase().replace(/[.,]$/, "");
+    return HF_DIGIT_WORDS[key] !== undefined ? HF_DIGIT_WORDS[key] : tok;
+  }).join("");
+}
+function detectYesNo(text) {
+  const s = " " + String(text || "").toLowerCase().trim() + " ";
+  if (/\b(no|not|wrong|incorrect|kaadu|kadu|ledu|vaddu)\b|కాదు|లేదు|వద్దు|తప్పు/.test(s)) return "no";
+  if (/\b(yes|yeah|correct|right|ok|okay|sare|sarē|avunu|avunandi)\b|అవును|సరే|ఒకే/.test(s)) return "yes";
+  return "";
+}
+function isCancelWord(text) {
+  return /\b(cancel|stop|aapu|aapandi|vaddu)\b|రద్దు|ఆపండి|వద్దు/i.test(String(text || ""));
+}
+function parseGateIntent(text) {
+  const s = String(text || "").toLowerCase();
+  const has = (re) => re.test(s);
+  if (has(/going out|go out|exit|leaving|bayataki|bayataku|veltunnanu|velthunnanu|velthunna|veltunna|బయటకు|వెళ్తున్నాను|వెళ్ళిపోతున్నాను/))
+    return { branch: "out", category: "", direction: "out", mode: "" };
+  if (has(/flat owner|owner|resident|nenu owner|naa flat|na flat|ikkade untanu|ikkada untanu|యజమాని|ఓనర్|నివాసి|నా ఫ్లాట్/))
+    return { branch: "owner", category: "flat-owner", direction: "in", mode: "Resident" };
+  if (has(/delivery|parcel|courier|food delivery|swiggy|zomato|డెలివరీ|పార్సెల్|కొరియర్/))
+    return { branch: "delivery", category: "delivery", direction: "in", mode: "Delivery" };
+  if (has(/service|repair|plumber|electrician|maid|technician|ac repair|సర్వీస్|రిపేర్|పనిమనిషి/))
+    return { branch: "service", category: "service", direction: "in", mode: "Service" };
+  if (has(/visitor|guest|coming in|come in|vastunnanu|vasthunnanu|vastunna|vasthunna|lopala ki|lopaliki|lopaliki vast|సందర్శకుడు|అతిథి|లోపలికి|వస్తున్నాను|వస్తున్నా/))
+    return { branch: "visitor", category: "visitor", direction: "in", mode: "Visitor" };
+  return { branch: "unknown", category: "", direction: "", mode: "" };
+}
+function parseExitWho(text) {
+  const s = String(text || "").toLowerCase();
+  if (/flat owner|owner|resident|యజమాని|ఓనర్|నివాసి/.test(s)) return "flat-owner";
+  if (/visitor|guest|delivery|service|సందర్శకుడు|అతిథి/.test(s)) return "visitor";
+  return "";
+}
+function hfMissingFields(d, validFlats = []) {
+  const missing = [];
+  if (!d.name) missing.push("name");
+  if (!/^[6-9]\d{9}$/.test(d.phone || "")) missing.push("phone");
+  if (!d.flat || (validFlats.length && !validFlats.includes(String(d.flat).toUpperCase()))) missing.push("flat");
+  if (!d.reason) missing.push("reason");
+  return missing;
+}
+function hfNextQuestion(d, validFlats = []) {
+  const m = hfMissingFields(d, validFlats);
+  return m.length ? m[0] : "confirm";
+}
+function correctionField(text) {
+  const s = String(text || "").toLowerCase();
+  if (/name|peru|పేరు/.test(s)) return "name";
+  if (/flat|room|ఫ్లాట్|రూమ్/.test(s)) return "flat";
+  if (/phone|number|mobile|ఫోన్|నంబర్/.test(s)) return "phone";
+  if (/reason|why|enduku|కారణం|ఎందుకు/.test(s)) return "reason";
+  return "";
+}
+function hfNextState(state, event) {
+  const map = {
+    idle: { person: "greeting", cancel: "idle" },
+    greeting: { answered: "collecting", cancel: "abandoned", personLeft: "stillThere" },
+    collecting: { detailsDone: "confirm", cancel: "abandoned", personLeft: "stillThere" },
+    confirm: { yes: "otp", no: "collecting", cancel: "abandoned", personLeft: "stillThere" },
+    otp: { verified: "photo", skipped: "photo", cancel: "abandoned", personLeft: "stillThere" },
+    photo: { captured: "approval", cancel: "abandoned", personLeft: "stillThere" },
+    approval: { granted: "granted", denied: "denied", cancel: "abandoned" },
+    stillThere: { answered: "collecting", timeout: "abandoned", cancel: "abandoned" },
+    granted: { done: "idle" }, denied: { done: "idle" }, abandoned: { done: "idle" }
+  };
+  return (map[state] && map[state][event]) || state;
+}
+/* HANDSFREE-LOGIC-END */
+
+const HF_TEXT = {
+  en: {
+    greeting: "Welcome to GateBook.",
+    direction: "Are you coming in as a visitor, are you a flat owner, are you going out, or is it delivery or service? Please say one option.",
+    directionAgain: "Sorry, I did not understand. Please say: visitor coming in, flat owner, going out, or delivery or service. You can also tap an option on the screen.",
+    name: "What is your full name?",
+    phone: "Please say your ten digit phone number, slowly, one digit at a time.",
+    flat: "Which flat or room number are you going to?",
+    reason: "Why have you come? Please tell me the reason for your visit.",
+    company: "Why have you come? Please say the reason or your company name.",
+    confirm: (d) => `${d.name}, flat ${d.flat}, phone ending ${String(d.phone).slice(-4)}, ${d.reason}. Is this correct? Say yes or no.`,
+    whichCorrect: "What should I correct: name, flat, phone, or reason?",
+    otpSent: "I have sent an OTP to your phone. Please say the six digit OTP slowly.",
+    otpWrong: "That OTP is wrong. Please say the OTP again.",
+    otpLocked: "Too many wrong OTP attempts. Say resend for a new OTP, or type it on the screen.",
+    idPhoto: "Please show your ID card to the camera and hold it still. If it is Aadhaar, cover the first eight digits.",
+    photo: "Please look at the camera for your photo.",
+    waiting: "Please wait. I am asking the flat owner for permission.",
+    granted: "Access granted. Please go in. Show your QR pass when you leave.",
+    denied: "Sorry, access is denied. Please speak to security at the gate.",
+    deniedTimeout: "Sorry, the flat owner did not respond. Please call the owner and try again.",
+    stillThere: "Are you still there? Please say yes to continue.",
+    abandoned: "No response, so I have cancelled this entry. Thank you.",
+    cancelled: "Cancelled. Thank you.",
+    ownerName: "Welcome home. Please say your name.",
+    ownerFlat: "What is your flat number?",
+    pinOrOtp: "Please say your resident PIN, or say OTP to login with OTP.",
+    pinWrong: "That PIN is wrong. Please try again, or say OTP.",
+    welcomeHome: (name, flat) => `Welcome home, ${name}, flat ${flat}. Your entry is saved.`,
+    exitWho: "Are you a visitor going out, or a flat owner going out?",
+    exitCode: "Please say your pass code, or the last four digits of your phone number. You can also show your QR pass to the camera.",
+    exitNotFound: "I could not find your entry. Please say the pass code or last four phone digits again.",
+    goodbye: (name) => `Thank you, ${name}. Your exit is saved. Goodbye.`,
+    noHear: "Sorry, I could not hear you.",
+    typeFallback: "Voice is not working. Please type your answer below, or tap an option.",
+    listening: "Listening… please speak",
+    speaking: "GateBook is speaking…",
+    watching: "Watching for a person…"
+  },
+  te: {
+    greeting: "గేట్‌బుక్‌కు స్వాగతం.",
+    direction: "మీరు లోపలికి వస్తున్న సందర్శకులా, ఫ్లాట్ యజమానులా, బయటకు వెళ్తున్నారా, లేదా డెలివరీ లేదా సర్వీసా? దయచేసి ఒకటి చెప్పండి.",
+    directionAgain: "క్షమించండి, నాకు అర్థం కాలేదు. సందర్శకుడు, ఫ్లాట్ యజమాని, బయటకు వెళ్తున్నాను, లేదా డెలివరీ లేదా సర్వీస్ అని చెప్పండి. స్క్రీన్‌పై కూడా నొక్కవచ్చు.",
+    name: "మీ పూర్తి పేరు ఏమిటి?",
+    phone: "దయచేసి మీ పది అంకెల ఫోన్ నంబర్ నెమ్మదిగా, ఒక్కో అంకె చెప్పండి.",
+    flat: "మీరు ఏ ఫ్లాట్ లేదా రూమ్ నంబర్‌కు వెళ్తున్నారు?",
+    reason: "మీరు ఎందుకు వచ్చారు? దయచేసి కారణం చెప్పండి.",
+    company: "మీరు ఎందుకు వచ్చారు? కారణం లేదా మీ కంపెనీ పేరు చెప్పండి.",
+    confirm: (d) => `${d.name}, ఫ్లాట్ ${d.flat}, ఫోన్ చివరి అంకెలు ${String(d.phone).slice(-4)}, ${d.reason}. ఇది సరైనదేనా? అవును లేదా కాదు అని చెప్పండి.`,
+    whichCorrect: "నేను ఏది సరిచేయాలి: పేరు, ఫ్లాట్, ఫోన్, లేదా కారణమా?",
+    otpSent: "మీ ఫోన్‌కు OTP పంపాను. దయచేసి ఆరు అంకెల OTP నెమ్మదిగా చెప్పండి.",
+    otpWrong: "ఆ OTP తప్పు. దయచేసి మళ్ళీ చెప్పండి.",
+    otpLocked: "చాలా తప్పు OTP ప్రయత్నాలు అయ్యాయి. కొత్త OTP కోసం రీసెండ్ అని చెప్పండి, లేదా స్క్రీన్‌పై టైప్ చేయండి.",
+    idPhoto: "దయచేసి మీ ID కార్డును కెమెరాకు చూపించి స్థిరంగా పట్టుకోండి. ఆధార్ అయితే మొదటి ఎనిమిది అంకెలను కప్పండి.",
+    photo: "దయచేసి మీ ఫోటో కోసం కెమెరా వైపు చూడండి.",
+    waiting: "దయచేసి వేచి ఉండండి. ఫ్లాట్ యజమాని అనుమతి అడుగుతున్నాను.",
+    granted: "ప్రవేశం అనుమతించబడింది. దయచేసి లోపలికి వెళ్ళండి. బయటకు వెళ్ళేటప్పుడు QR పాస్ చూపించండి.",
+    denied: "క్షమించండి, ప్రవేశం నిరాకరించబడింది. దయచేసి గేట్ సెక్యూరిటీతో మాట్లాడండి.",
+    deniedTimeout: "క్షమించండి, ఫ్లాట్ యజమాని స్పందించలేదు. దయచేసి యజమానిని ఫోన్ చేసి మళ్ళీ ప్రయత్నించండి.",
+    stillThere: "మీరు ఇంకా అక్కడే ఉన్నారా? కొనసాగించడానికి అవును అని చెప్పండి.",
+    abandoned: "స్పందన లేదు, కాబట్టి ఈ ఎంట్రీని రద్దు చేశాను. ధన్యవాదాలు.",
+    cancelled: "రద్దు చేశాను. ధన్యవాదాలు.",
+    ownerName: "ఇంటికి స్వాగతం. దయచేసి మీ పేరు చెప్పండి.",
+    ownerFlat: "మీ ఫ్లాట్ నంబర్ ఏమిటి?",
+    pinOrOtp: "దయచేసి మీ నివాసి PIN చెప్పండి, లేదా OTP తో లాగిన్ అవ్వడానికి OTP అని చెప్పండి.",
+    pinWrong: "ఆ PIN తప్పు. దయచేసి మళ్ళీ ప్రయత్నించండి, లేదా OTP అని చెప్పండి.",
+    welcomeHome: (name, flat) => `ఇంటికి స్వాగతం, ${name}, ఫ్లాట్ ${flat}. మీ ఎంట్రీ సేవ్ అయింది.`,
+    exitWho: "మీరు బయటకు వెళ్తున్న సందర్శకులా, లేదా ఫ్లాట్ యజమానులా?",
+    exitCode: "దయచేసి మీ పాస్ కోడ్, లేదా మీ ఫోన్ చివరి నాలుగు అంకెలు చెప్పండి. QR పాస్‌ను కెమెరాకు కూడా చూపించవచ్చు.",
+    exitNotFound: "మీ ఎంట్రీ నాకు దొరకలేదు. దయచేసి పాస్ కోడ్ లేదా ఫోన్ చివరి నాలుగు అంకెలు మళ్ళీ చెప్పండి.",
+    goodbye: (name) => `ధన్యవాదాలు, ${name}. మీ ఎగ్జిట్ సేవ్ అయింది. వీడ్కోలు.`,
+    noHear: "క్షమించండి, మీ మాట నాకు వినిపించలేదు.",
+    typeFallback: "వాయిస్ పని చేయడం లేదు. దయచేసి కింద మీ జవాబు టైప్ చేయండి, లేదా ఒక ఎంపిక నొక్కండి.",
+    listening: "వింటున్నాను… దయచేసి మాట్లాడండి",
+    speaking: "గేట్‌బుక్ మాట్లాడుతోంది…",
+    watching: "వ్యక్తి కోసం చూస్తోంది…"
+  }
+};
+const hfT = () => HF_TEXT[lang] || HF_TEXT.en;
+
+const hf = {
+  active: false, session: 0, stage: "idle", details: null, transcript: [],
+  recognizer: null, pendingInput: null, speakDone: null,
+  cooldownUntil: 0, needLeave: false, lastPersonAt: 0, stillPrompted: false,
+  personLeftPending: false, monitor: null, closeTimer: null, scanTimer: null
+};
+globalThis.__gatebookHandsFreeActive = false;
+
+function hfSetStage(stage) {
+  hf.stage = stage;
+  const order = ["collecting", "otp", "photo", "approval", "result"];
+  const cur = order.indexOf(stage === "greeting" ? "collecting" : stage);
+  $$("#hfTimeline li").forEach((li) => {
+    const i = order.indexOf(li.dataset.hfstep);
+    li.classList.toggle("on", i === cur);
+    li.classList.toggle("done", i < cur);
+  });
+  $("#hfStageLabel").textContent = {
+    greeting: "Person arrived", collecting: "Voice details", confirm: "Confirm details",
+    otp: "OTP verification", photo: "Photo", approval: "Flat owner permission",
+    result: "Entry pass", granted: "Access granted", denied: "Access denied",
+    abandoned: "Entry cancelled", stillThere: "Are you still there?"
+  }[stage] || "Hands-free voice entry";
+}
+function hfOrb(mode) {
+  const orb = $("#hfOrb");
+  orb.className = "hf-orb" + (mode ? " " + mode : "");
+  orb.textContent = mode === "listening" ? "👂" : mode === "speaking" ? "🔊" : "🎙️";
+}
+function hfStatus(text) { $("#hfStatus").textContent = text; }
+function hfRenderTranscript() {
+  $("#hfTranscript").innerHTML = hf.transcript.map((m) =>
+    `<div class="hf-bubble ${m.role}"><small>${m.role === "visitor" ? "Visitor" : "GateBook"} · ${fmtTime(m.at)}</small>${esc(m.text)}</div>`).join("");
+  $("#hfTranscript").scrollTop = $("#hfTranscript").scrollHeight;
+}
+function hfSayRecord(text) {
+  hf.transcript.push({ role: "app", text, at: Date.now() });
+  hfRenderTranscript();
+}
+function hfHeardRecord(text) {
+  if (!text) return;
+  hf.transcript.push({ role: "visitor", text, at: Date.now() });
+  hfRenderTranscript();
+  hfSaveDraft();
+}
+function hfRenderChecklist() {
+  const d = hf.details || {};
+  const rows = [
+    ["Category", d.category], ["Direction", d.direction === "out" ? "Going out" : d.direction === "in" ? "Coming in" : ""],
+    ["Name", d.name], ["Phone", d.phone], ["OTP", entry?.otpVerified ? "Verified ✓" : ""],
+    ["Flat / room", d.flat], ["Reason", d.reason],
+    ["Photo", entry?.photo ? "Captured ✓" : ""], ["ID card", entry?.idPhoto ? "Captured ✓" : ""]
+  ];
+  $("#hfChecklist").innerHTML = rows.map(([k, v]) =>
+    `<li class="${v ? "done" : "missing"}">${v ? "✅" : "⏳"} <strong>${k}:</strong> ${esc(v || "waiting…")}</li>`).join("");
+  const rec = sensor.recording;
+  $("#hfRec").classList.toggle("hidden", !rec);
+  if (rec) $("#hfRecTime").textContent = fmtElapsed(Date.now() - sensor.startedAt);
+}
+function hfSaveDraft(status = "incomplete") {
+  if (!entry || !hf.active) return;
+  const d = hf.details || {};
+  const draft = {
+    id: entry.draftVisitId, code: entry.draftCode || "GB-000000", mode: entry.mode || "Visitor",
+    category: d.category || entry.category || categoryForMode(entry.mode || "Visitor"),
+    direction: d.direction || entry.direction || "in",
+    name: d.name || "Voice visitor", flat: d.flat || "", phone: d.phone || "",
+    vehicle: d.vehicle || "", reason: d.reason || "",
+    photo: entry.photo || "", idPhoto: entry.idPhoto || "", audio: entry.audio || "",
+    status, denyReason: status === "abandoned" ? (entry.abandonReason || "person-left") : "",
+    guestPass: false, otpVerified: !!entry.otpVerified, handsFree: true,
+    transcript: hf.transcript.slice(),
+    clipIds: entry.clipId ? [entry.clipId] : (sensor.clipId && sensor.recording ? [sensor.clipId] : []),
+    approvalDeadline: null, createdAt: entry.draftCreatedAt || Date.now(),
+    entryAt: null, exitAt: null
+  };
+  entry.draftCode = draft.code === "GB-000000" ? genPassCode() : draft.code;
+  draft.code = entry.draftCode;
+  db.visits = [draft, ...db.visits.filter((v) => v.id !== draft.id)];
+  saveDB(); hfRenderChecklist();
+}
+function hfSpeak(text, record = true) {
+  $("#hfQuestion").textContent = text;
+  hfStatus(hfT().speaking); hfOrb("speaking");
+  if (record) hfSayRecord(text);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; hf.speakDone = null; resolve(); } };
+    hf.speakDone = finish;
+    try {
+      if (!("speechSynthesis" in window)) { setTimeout(finish, 700); return; }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang === "te" ? "te-IN" : "en-IN"; u.rate = 0.95;
+      u.onend = finish; u.onerror = finish;
+      speechSynthesis.speak(u);
+      setTimeout(finish, Math.min(15000, 2500 + text.length * 90));
+    } catch { setTimeout(finish, 700); }
+  });
+}
+function hfResolveInput(value) {
+  if (hf.pendingInput) { const r = hf.pendingInput; hf.pendingInput = null; r(value); }
+}
+function hfWaitInput() {
+  return new Promise((resolve) => { hf.pendingInput = resolve; });
+}
+function hfListenOnce(timeoutMs) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return Promise.resolve({ text: "", error: "unsupported" });
+  return new Promise((resolve) => {
+    let settled = false, finalText = "";
+    const rec = new SR();
+    hf.recognizer = rec;
+    rec.lang = lang === "te" ? "te-IN" : "en-IN";
+    rec.interimResults = true; rec.maxAlternatives = 1;
+    const finish = (result) => {
+      if (settled) return; settled = true;
+      clearTimeout(timer);
+      if (hf.recognizer === rec) hf.recognizer = null;
+      try { rec.stop(); } catch {}
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ text: finalText.trim(), error: finalText.trim() ? "" : "timeout" }), timeoutMs);
+    rec.onresult = (ev) => {
+      let text = "";
+      for (const r of ev.results) text += r[0].transcript;
+      finalText = text;
+      $("#hfHeard").textContent = "“" + text + "”";
+      if ([...ev.results].some((r) => r.isFinal) && text.trim()) finish({ text: text.trim(), error: "" });
+    };
+    rec.onerror = (ev) => finish({ text: finalText.trim(), error: ev.error || "error" });
+    rec.onend = () => finish({ text: finalText.trim(), error: finalText.trim() ? "" : "no-speech" });
+    hfStatus(hfT().listening); hfOrb("listening");
+    try { rec.start(); } catch { finish({ text: "", error: "error" }); }
+  });
+}
+function hfShowOptions(options) {
+  const box = $("#hfOptions");
+  if (!options || !options.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.innerHTML = options.map((o, i) =>
+    `<button type="button" class="hf-option" data-hf-option="${i}">${esc(o.label)}<small>${esc(o.sub || "")}</small></button>`).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-hf-option]").forEach((btn) => btn.addEventListener("click", () => {
+    const o = options[Number(btn.dataset.hfOption)];
+    $("#hfHeard").textContent = "“" + o.label + "”";
+    hfResolveInput({ text: o.value, via: "touch" });
+  }));
+}
+async function hfAsk(question, opts = {}) {
+  const session = hf.session;
+  const askId = (hf.askId = (hf.askId || 0) + 1);
+  const superseded = () => askId !== hf.askId;
+  const timeoutMs = (opts.timeout || db.settings.hfTimeout || 8) * 1000;
+  hfShowOptions(opts.options || []);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (session !== hf.session) throw { cancelled: true };
+    await hfSpeak(attempt === 0 ? question : (opts.repeatQuestion || question));
+    if (session !== hf.session) throw { cancelled: true };
+    if (hf.personLeftPending) return hfStillThere(question, opts, session);
+    const inputPromise = hfWaitInput();
+    const listenPromise = hfListenOnce(timeoutMs);
+    const result = await Promise.race([listenPromise, inputPromise]);
+    if (superseded()) throw { superseded: true };
+    if (session !== hf.session) throw { cancelled: true };
+    if (result.personLeft) return hfStillThere(question, opts, session);
+    if (result.retry) { try { hf.recognizer?.abort(); } catch {} continue; }
+    if (result.text) {
+      try { hf.recognizer?.abort(); } catch {}
+      hf.pendingInput = null;
+      if (isCancelWord(result.text) && !opts.allowCancelWord) throw { cancelled: true };
+      hfHeardRecord(result.text);
+      hfShowOptions([]);
+      return result.text;
+    }
+    if (hf.personLeftPending) return hfStillThere(question, opts, session);
+    if (result.error === "unsupported" || result.error === "not-allowed" || result.error === "service-not-allowed") break;
+    // timeout / no-speech: loop repeats the question once
+  }
+  // Touch/type fallback — keep options visible, wait for typed/tapped answer or voice retry
+  hfOrb(""); hfStatus(hfT().typeFallback);
+  $("#hfQuestion").textContent = question;
+  await hfSpeak(hfT().typeFallback);
+  while (true) {
+    if (session !== hf.session) throw { cancelled: true };
+    const result = await hfWaitInput();
+    if (superseded()) throw { superseded: true };
+    if (result.personLeft) return hfStillThere(question, opts, session);
+    if (result.retry) return hfAsk(question, opts);
+    if (result.text) {
+      if (isCancelWord(result.text) && !opts.allowCancelWord) throw { cancelled: true };
+      hfHeardRecord(result.text);
+      hfShowOptions([]);
+      return result.text;
+    }
+  }
+}
+async function hfStillThere(question, opts, session) {
+  hf.personLeftPending = false;
+  const prevStage = hf.stage;
+  hfSetStage("stillThere");
+  await hfSpeak(hfT().stillThere);
+  const result = await Promise.race([hfListenOnce(15000), hfWaitInput()]);
+  if (session !== hf.session) throw { cancelled: true };
+  if (result.text && !isCancelWord(result.text)) {
+    hfHeardRecord(result.text);
+    hf.stillPrompted = false;
+    sensor.absentSince = Date.now(); // give them time to continue
+    hfSetStage(prevStage);
+    return hfAsk(question, opts);
+  }
+  throw { abandoned: true };
+}
+function hfCleanName(text) {
+  const parsed = parseSentence(normalizeSpokenNumbers(text));
+  if (parsed.name) return parsed.name;
+  return String(text || "")
+    .replace(/^(my name is|i am|i'm|this is|name is|nenu|naa peru|na peru|నా పేరు)\s+/i, "")
+    .replace(/[.,]/g, "").trim().split(/\s+/).slice(0, 3).join(" ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+async function hfAskField(field) {
+  const d = hf.details;
+  const validFlats = db.flats.map((f) => f.flat.toUpperCase());
+  const alreadyValid =
+    (field === "name" && d.name) || (field === "reason" && d.reason) ||
+    (field === "phone" && /^[6-9]\d{9}$/.test(d.phone || "")) ||
+    (field === "flat" && d.flat && validFlats.includes(String(d.flat).toUpperCase()));
+  if (alreadyValid) { hfSaveDraft(); return; }
+  while (true) {
+    const q = field === "reason" && (d.category === "delivery" || d.category === "service")
+      ? hfT().company
+      : d.category === "flat-owner" && field === "name" ? hfT().ownerName
+      : d.category === "flat-owner" && field === "flat" ? hfT().ownerFlat
+      : hfT()[field];
+    const answer = await hfAsk(q);
+    if (field === "name") {
+      d.name = hfCleanName(answer);
+      if (d.name) break;
+    } else if (field === "phone") {
+      const digits = spokenDigits(answer);
+      d.phone = digits.length > 10 ? digits.slice(-10) : digits;
+      if (/^[6-9]\d{9}$/.test(d.phone)) break;
+      await hfSpeak(lang === "te" ? "ఆ ఫోన్ నంబర్ సరైనది కాదు. పది అంకెలు చెప్పండి." : "That phone number is not correct. Please say ten digits.");
+    } else if (field === "flat") {
+      const m = String(answer).toUpperCase().match(/[A-Z]?\d{1,4}/);
+      const flat = m ? m[0] : spokenDigits(answer);
+      const match = db.flats.find((f) => f.flat.toUpperCase() === String(flat).toUpperCase());
+      if (match) { d.flat = match.flat; break; }
+      await hfSpeak(lang === "te" ? `ఫ్లాట్ ${flat} జాబితాలో లేదు. దయచేసి సరైన ఫ్లాట్ నంబర్ చెప్పండి.`
+                                  : `Flat ${flat} is not in the list. Please say the correct flat number.`);
+    } else if (field === "reason") {
+      const parsed = parseSentence(answer);
+      d.reason = parsed.reason || String(answer).replace(/[.,]$/, "").trim();
+      if (d.reason) break;
+    }
+    hfSaveDraft();
+  }
+  hfSaveDraft();
+}
+async function hfOtpStep() {
+  if (!db.settings.otpRequired) { entry.otpVerified = false; return; }
+  hfSetStage("otp");
+  $("#fPhone").value = hf.details.phone;
+  visitorOtp = createOtpState(hf.details.phone, "gate entry");
+  const sms = $("#hfDemoSms");
+  sms.classList.remove("hidden");
+  sms.innerHTML = demoSmsHtml(hf.details.phone, visitorOtp.code, "gate entry") +
+    `<br><span class="badge wait">DEMO</span> No real SMS is sent in this demo build.`;
+  $("#demoSmsBox").innerHTML = sms.innerHTML;
+  let first = true;
+  while (true) {
+    const answer = await hfAsk(first ? hfT().otpSent : hfT().otpWrong, { timeout: 12 });
+    first = false;
+    if (/resend|again|malli|మళ్ళీ/i.test(answer) && spokenDigits(answer).length < 6) {
+      if (otpResendWaitSeconds(visitorOtp) > 0) {
+        await hfSpeak(lang === "te" ? "కొంచెం వేచి ఉండండి, తర్వాత కొత్త OTP పంపుతాను." : "Please wait a little, then I will send a new OTP.");
+        continue;
+      }
+      visitorOtp = createOtpState(hf.details.phone, "gate entry");
+      sms.innerHTML = demoSmsHtml(hf.details.phone, visitorOtp.code, "gate entry") +
+        `<br><span class="badge wait">DEMO</span> No real SMS is sent in this demo build.`;
+      await hfSpeak(hfT().otpSent);
+      continue;
+    }
+    const code = spokenDigits(answer).slice(-6);
+    const result = verifyOtpState(visitorOtp, code);
+    if (result.ok) {
+      entry.otpVerified = true; entry.otpPhone = visitorOtp.phone;
+      sms.classList.add("hidden");
+      await hfSpeak(lang === "te" ? "OTP సరైనది. ధన్యవాదాలు." : "OTP verified. Thank you.");
+      hfSaveDraft();
+      return;
+    }
+    if (result.reason === "locked" || result.reason === "expired") {
+      const a = await hfAsk(hfT().otpLocked, { timeout: 12 });
+      if (/resend|yes|avunu|sare|అవును|సరే/i.test(a)) {
+        visitorOtp = createOtpState(hf.details.phone, "gate entry");
+        sms.innerHTML = demoSmsHtml(hf.details.phone, visitorOtp.code, "gate entry") +
+          `<br><span class="badge wait">DEMO</span> No real SMS is sent in this demo build.`;
+        first = true;
+        continue;
+      }
+      throw { abandoned: true };
+    }
+    hfSaveDraft();
+  }
+}
+async function hfCapture(kind) {
+  const video = $("#hfVideo");
+  const ready = video.readyState >= 2 && video.videoWidth;
+  if (ready) {
+    const img = captureFrame(video, kind === "id" ? 640 : 480);
+    if (kind === "id") { entry.idPhoto = img; $("#hfIdPhoto").src = img; $("#hfIdPhoto").classList.remove("hidden"); }
+    else { entry.photo = img; $("#hfPhoto").src = img; $("#hfPhoto").classList.remove("hidden"); }
+    hfSaveDraft();
+    return true;
+  }
+  // Upload fallback: wait for the matching file input
+  hfStatus(kind === "id" ? "Camera unavailable — please upload ID card photo" : "Camera unavailable — please upload your photo");
+  const input = $(kind === "id" ? "#hfIdUpload" : "#hfPhotoUpload");
+  const file = await new Promise((resolve) => {
+    const onChange = () => { input.removeEventListener("change", onChange); resolve(input.files[0] || null); };
+    input.addEventListener("change", onChange);
+    hf.pendingInput = (v) => { if (v && v.cancelled) resolve(null); };
+  });
+  if (!file) throw { cancelled: true };
+  const img = await fileToDataUrl(file, kind === "id" ? 640 : 480);
+  if (kind === "id") { entry.idPhoto = img; $("#hfIdPhoto").src = img; $("#hfIdPhoto").classList.remove("hidden"); }
+  else { entry.photo = img; $("#hfPhoto").src = img; $("#hfPhoto").classList.remove("hidden"); }
+  hfSaveDraft();
+  return true;
+}
+async function hfPhotoStep() {
+  hfSetStage("photo");
+  if (!entry.photo) {
+    await hfSpeak(hfT().photo);
+    await new Promise((r) => setTimeout(r, 1200));
+    await hfCapture("face");
+  }
+  if (idRequiredFor(entry.mode) && !entry.idPhoto) {
+    await hfSpeak(hfT().idPhoto);
+    for (let n = 4; n > 0; n--) {
+      $("#hfQuestion").textContent = hfT().idPhoto + "  " + n;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await hfCapture("id");
+  }
+  hfSaveDraft();
+}
+function hfShowResult(html) {
+  const box = $("#hfResult");
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+  $("#hfDoneBtn").classList.remove("hidden");
+}
+async function hfSubmitAndWait() {
+  hfSetStage("approval");
+  const d = hf.details;
+  $("#fName").value = d.name; $("#fFlat").value = d.flat; $("#fPhone").value = d.phone;
+  $("#fVehicle").value = d.vehicle || ""; $("#fReason").value = d.reason;
+  entry.category = d.category; entry.direction = d.direction; entry.transcript = hf.transcript;
+  if (sensor.recording) { entry.clipId = sensor.clipId; sensor.pendingVisitId = entry.draftVisitId; }
+  $("#submitEntryBtn").click();
+  reloadDB();
+  const submitted = db.visits.find((x) => x.id === entry.draftVisitId);
+  if (submitted && submitted.status === "waiting") await hfSpeak(hfT().waiting);
+  const visitId = entry.draftVisitId;
+  let announcedWait = true;
+  for (let i = 0; i < 900; i++) {
+    reloadDB();
+    const v = db.visits.find((x) => x.id === visitId);
+    if (!v) break;
+    if (v.status === "inside" || v.status === "denied") {
+      hfSetStage("result");
+      // attach final transcript (includes approval announcement below)
+      if (v.status === "inside") {
+        hfShowResult(`<div class="result-emoji">✅</div><h2>${lang === "te" ? "ప్రవేశం అనుమతించబడింది" : "Access granted"}</h2>
+          ${v.photo ? `<img class="pass-photo" src="${v.photo}" alt="Visitor photo">` : ""}
+          <p><strong>${esc(v.name)}</strong> · Flat ${esc(v.flat)}</p>
+          <div class="qr-box" id="hfQrBox"></div><div class="pass-code">${esc(v.code)}</div>`);
+        const payload = JSON.stringify({ app: "gatebook", code: v.code, name: v.name, flat: v.flat, at: v.entryAt });
+        if (window.QRCode) new QRCode($("#hfQrBox"), { text: payload, width: 190, height: 190, correctLevel: QRCode.CorrectLevel.M });
+        else $("#hfQrBox").innerHTML = `<div style="padding:1.2rem;font-weight:800">${esc(v.code)}</div>`;
+        await hfSpeak(hfT().granted);
+      } else {
+        hfShowResult(`<div class="result-emoji">⛔</div><h2>${lang === "te" ? "ప్రవేశం నిరాకరించబడింది" : "Access denied"}</h2>
+          <p>${esc(v.name)} · Flat ${esc(v.flat)}</p>`);
+        await hfSpeak(v.denyReason === "owner-timeout" ? hfT().deniedTimeout : hfT().denied);
+      }
+      v.transcript = hf.transcript.slice(); saveDB();
+      return v;
+    }
+    if (!announcedWait) announcedWait = true;
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  return null;
+}
+async function hfVerifyResident(flatObj) {
+  // Returns true when PIN or OTP verified. Asks by voice, typed fallback included.
+  for (let tries = 0; tries < 3; tries++) {
+    const answer = await hfAsk(hfT().pinOrOtp, {
+      timeout: 12,
+      options: [
+        { value: "otp", label: "📱 OTP", sub: "Login with OTP" },
+        { value: "pin", label: "🔢 PIN", sub: "Say / type PIN" }
+      ]
+    });
+    if (/otp/i.test(answer) && spokenDigits(answer).length < 4) {
+      if (!flatObj.phone) {
+        await hfSpeak(lang === "te" ? "ఈ ఫ్లాట్‌కు ఫోన్ నమోదు కాలేదు. దయచేసి PIN చెప్పండి." : "No phone is registered for this flat. Please say your PIN.");
+        continue;
+      }
+      const phone = String(flatObj.phone).replace(/\D/g, "").slice(-10);
+      residentOtp = createOtpState(phone, "resident login");
+      residentOtp.flat = flatObj.flat;
+      const sms = $("#hfDemoSms");
+      sms.classList.remove("hidden");
+      sms.innerHTML = demoSmsHtml(phone, residentOtp.code, "resident login") +
+        `<br><span class="badge wait">DEMO</span> No real SMS is sent in this demo build.`;
+      for (let ot = 0; ot < 3; ot++) {
+        const a = await hfAsk(hfT().otpSent, { timeout: 12 });
+        const result = verifyOtpState(residentOtp, spokenDigits(a).slice(-6));
+        if (result.ok) { entry.otpVerified = true; sms.classList.add("hidden"); return true; }
+        if (ot < 2) await hfSpeak(hfT().otpWrong);
+      }
+      return false;
+    }
+    const pin = spokenDigits(answer);
+    if (pin.length >= 4 && flatObj.pinHash && await pinMatches(pin, flatObj.pinHash)) return true;
+    if (!flatObj.pinHash) {
+      await hfSpeak(lang === "te" ? "ఈ ఫ్లాట్‌కు PIN లేదు. OTP అని చెప్పండి లేదా అడ్మిన్‌ను అడగండి." : "No PIN is set for this flat. Say OTP, or ask the admin.");
+      continue;
+    }
+    if (tries < 2) await hfSpeak(hfT().pinWrong);
+  }
+  return false;
+}
+function hfFinishMovement(record, resultHtml) {
+  record.transcript = hf.transcript.slice();
+  record.clipIds = [...new Set([...(record.clipIds || []),
+    ...(sensor.recording && sensor.clipId ? [sensor.clipId] : [])])];
+  if (sensor.recording) sensor.pendingVisitId = record.id;
+  db.visits = [record, ...db.visits.filter((v) => v.id !== record.id)];
+  saveDB(); updateInsideCount();
+  hfSetStage("result");
+  hfShowResult(resultHtml);
+  return record;
+}
+async function hfOwnerInFlow() {
+  const d = hf.details;
+  d.category = "flat-owner"; d.direction = "in"; entry.mode = "Resident";
+  entry.category = d.category; entry.direction = d.direction;
+  await hfAskField("name");
+  await hfAskField("flat");
+  const flatObj = db.flats.find((f) => f.flat === d.flat);
+  d.phone = flatObj?.phone ? String(flatObj.phone).replace(/\D/g, "").slice(-10) : "";
+  d.reason = "Flat owner entry";
+  hfSaveDraft();
+  const ok = await hfVerifyResident(flatObj);
+  if (!ok) {
+    hfSaveDraft("denied");
+    const v = db.visits.find((x) => x.id === entry.draftVisitId);
+    if (v) { v.denyReason = "resident-auth-failed"; v.transcript = hf.transcript.slice(); saveDB(); }
+    hfShowResult(`<div class="result-emoji">⛔</div><h2>${lang === "te" ? "ధృవీకరణ విఫలమైంది" : "Verification failed"}</h2>`);
+    await hfSpeak(hfT().denied);
+    return;
+  }
+  const record = {
+    id: entry.draftVisitId, code: entry.draftCode, mode: "Resident",
+    category: "flat-owner", direction: "in", name: d.name, flat: d.flat, phone: d.phone,
+    vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "", audio: "",
+    status: "inside", denyReason: "", guestPass: false, otpVerified: !!entry.otpVerified,
+    handsFree: true, transcript: hf.transcript.slice(), clipIds: entry.clipId ? [entry.clipId] : [],
+    approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: Date.now(), exitAt: null
+  };
+  hfFinishMovement(record, `<div class="result-emoji">🏠</div><h2>${lang === "te" ? "ఇంటికి స్వాగతం" : "Welcome home"}</h2>
+    <p><strong>${esc(d.name)}</strong> · Flat ${esc(d.flat)}</p>`);
+  await hfSpeak(hfT().welcomeHome(d.name, d.flat));
+  const v = db.visits.find((x) => x.id === record.id);
+  if (v) { v.transcript = hf.transcript.slice(); saveDB(); }
+}
+async function hfOutFlow() {
+  const d = hf.details;
+  d.direction = "out"; entry.direction = "out";
+  let who = "";
+  for (let i = 0; i < 2 && !who; i++) {
+    const a = await hfAsk(hfT().exitWho, {
+      options: [
+        { value: "visitor", label: "🧑 Visitor going out", sub: "బయటకు వెళ్తున్న సందర్శకుడు" },
+        { value: "flat-owner", label: "🏠 Flat owner going out", sub: "బయటకు వెళ్తున్న ఫ్లాట్ యజమాని" }
+      ]
+    });
+    who = parseExitWho(a) || (a === "visitor" || a === "flat-owner" ? a : "");
+  }
+  if (!who) who = "visitor";
+  d.category = who; entry.category = who;
+  hfSaveDraft();
+  if (who === "flat-owner") {
+    entry.mode = "Resident";
+    await hfAskField("name");
+    await hfAskField("flat");
+    const flatObj = db.flats.find((f) => f.flat === d.flat);
+    d.phone = flatObj?.phone ? String(flatObj.phone).replace(/\D/g, "").slice(-10) : "";
+    d.reason = "Flat owner exit";
+    const ok = await hfVerifyResident(flatObj);
+    if (!ok) {
+      hfSaveDraft("denied");
+      await hfSpeak(hfT().denied);
+      return;
+    }
+    const now = Date.now();
+    const record = {
+      id: entry.draftVisitId, code: entry.draftCode, mode: "Resident",
+      category: "flat-owner", direction: "out", name: d.name, flat: d.flat, phone: d.phone,
+      vehicle: "", reason: d.reason, photo: entry.photo || "", idPhoto: "", audio: "",
+      status: "exited", denyReason: "", guestPass: false, otpVerified: !!entry.otpVerified,
+      handsFree: true, transcript: hf.transcript.slice(), clipIds: entry.clipId ? [entry.clipId] : [],
+      approvalDeadline: null, createdAt: entry.draftCreatedAt, entryAt: null, exitAt: now
+    };
+    hfFinishMovement(record, `<div class="result-emoji">👋</div><h2>${lang === "te" ? "వీడ్కోలు" : "Goodbye"}</h2>
+      <p><strong>${esc(d.name)}</strong> · Flat ${esc(d.flat)}</p>`);
+    await hfSpeak(hfT().goodbye(d.name));
+    const v = db.visits.find((x) => x.id === record.id);
+    if (v) { v.transcript = hf.transcript.slice(); saveDB(); }
+    return;
+  }
+  // Visitor exit by QR scan / pass code / phone last-4
+  entry.mode = "Visitor";
+  for (let tries = 0; tries < 3; tries++) {
+    const scanPromise = hfScanQrOnce(12000).then((text) => ({ scan: text }));
+    const answerPromise = hfAsk(tries === 0 ? hfT().exitCode : hfT().exitNotFound, { timeout: 12 })
+      .then((text) => ({ ask: text }));
+    const raced = await Promise.race([answerPromise, scanPromise]);
+    let answer;
+    if (raced.scan) {
+      answer = raced.scan;
+      hf.askId = (hf.askId || 0) + 1; // supersede the voice question
+      try { hf.recognizer?.abort(); } catch {}
+      try { speechSynthesis.cancel(); } catch {}
+      hf.pendingInput = null;
+      hfHeardRecord("QR pass shown to camera");
+    } else answer = raced.ask;
+    reloadDB();
+    const raw = String(answer || "").trim().toUpperCase();
+    let code = raw;
+    try { const parsed = JSON.parse(answer); if (parsed.code) code = String(parsed.code).toUpperCase(); } catch {}
+    const digits = spokenDigits(answer);
+    const inside = db.visits.filter((v) => v.status === "inside" && v.id !== entry.draftVisitId);
+    const visit = inside.find((v) => v.code.toUpperCase() === code)
+      || inside.find((v) => digits.length >= 4 && v.phone.endsWith(digits.slice(-4)))
+      || inside.find((v) => code && v.code.toUpperCase().includes(code.replace(/\s/g, "")));
+    if (!visit) continue;
+    const now = Date.now();
+    visit.status = "exited"; visit.exitAt = now;
+    d.name = visit.name; d.flat = visit.flat; d.phone = visit.phone; d.reason = visit.reason;
+    d.category = visitCategory(visit);
+    const record = {
+      id: entry.draftVisitId, code: visit.code, mode: visit.mode,
+      category: d.category, direction: "out", name: visit.name, flat: visit.flat, phone: visit.phone,
+      vehicle: visit.vehicle || "", reason: visit.reason, photo: entry.photo || visit.photo || "",
+      idPhoto: "", audio: "", status: "exited", denyReason: "", guestPass: !!visit.guestPass,
+      otpVerified: !!visit.otpVerified, handsFree: true, transcript: hf.transcript.slice(),
+      clipIds: entry.clipId ? [entry.clipId] : [], approvalDeadline: null,
+      createdAt: entry.draftCreatedAt, entryAt: visit.entryAt, exitAt: now, linkedVisitId: visit.id
+    };
+    hfFinishMovement(record, `<div class="result-emoji">👋</div><h2>${lang === "te" ? "వీడ్కోలు" : "Goodbye"}</h2>
+      <p><strong>${esc(visit.name)}</strong> · Flat ${esc(visit.flat)}</p>
+      <p class="muted">Inside for ${duration(now - (visit.entryAt || now))}</p>`);
+    await hfSpeak(hfT().goodbye(visit.name));
+    const v = db.visits.find((x) => x.id === record.id);
+    if (v) { v.transcript = hf.transcript.slice(); saveDB(); }
+    return;
+  }
+  hfSaveDraft("abandoned");
+  await hfSpeak(hfT().exitNotFound);
+}
+function hfScanQrOnce(timeoutMs) {
+  return new Promise((resolve) => {
+    if (!("BarcodeDetector" in window)) { setTimeout(() => resolve(""), timeoutMs); return; }
+    let detector;
+    try { detector = new BarcodeDetector({ formats: ["qr_code"] }); }
+    catch { setTimeout(() => resolve(""), timeoutMs); return; }
+    const started = Date.now();
+    const tick = async () => {
+      if (!hf.active || Date.now() - started > timeoutMs) { resolve(""); return; }
+      const video = $("#hfVideo");
+      if (video.readyState >= 2) {
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length) { resolve(codes[0].rawValue || ""); return; }
+        } catch { resolve(""); return; }
+      }
+      hf.scanTimer = setTimeout(tick, 450);
+    };
+    tick();
+  });
+}
+async function hfVisitorFlow(branch) {
+  const d = hf.details;
+  d.direction = "in"; entry.direction = "in";
+  if (branch === "delivery" || branch === "service") {
+    d.category = branch; entry.mode = branch === "delivery" ? "Delivery" : "Service";
+  } else {
+    d.category = "visitor"; entry.mode = "Visitor";
+  }
+  entry.category = d.category;
+  hfSetStage("collecting");
+  // Exact order: details (name, phone) -> OTP -> flat/room -> why -> confirm
+  await hfAskField("name");
+  await hfAskField("phone");
+  await hfOtpStep();
+  await hfAskField("flat");
+  await hfAskField("reason");
+  // Confirm summary aloud; correction loop
+  while (true) {
+    hfSetStage("confirm");
+    const a = await hfAsk(hfT().confirm(d), {
+      options: [
+        { value: "yes", label: "✅ Yes, correct", sub: "అవును, సరైనది" },
+        { value: "no", label: "✏️ No, correct it", sub: "కాదు, సరిచేయండి" }
+      ]
+    });
+    const yn = detectYesNo(a);
+    if (yn === "yes") break;
+    if (yn === "no") {
+      const which = await hfAsk(hfT().whichCorrect, {
+        options: [
+          { value: "name", label: "Name", sub: "పేరు" }, { value: "flat", label: "Flat", sub: "ఫ్లాట్" },
+          { value: "phone", label: "Phone", sub: "ఫోన్" }, { value: "reason", label: "Reason", sub: "కారణం" }
+        ]
+      });
+      const field = correctionField(which) || (["name", "flat", "phone", "reason"].includes(which) ? which : "");
+      if (field) {
+        const oldPhone = d.phone;
+        d[field] = "";
+        await hfAskField(field);
+        if (field === "phone" && d.phone !== oldPhone) await hfOtpStep();
+      } else {
+        d.name = ""; d.flat = ""; d.reason = "";
+        await hfAskField("name"); await hfAskField("flat"); await hfAskField("reason");
+      }
+      continue;
+    }
+    // unclear: treat as correction attempt / repeat confirm
+  }
+  await hfPhotoStep();
+  await hfSubmitAndWait();
+}
+async function startHandsFree(source = "auto") {
+  if (hf.active) return;
+  if (source === "auto" && (!db.settings.autoVoice || !db.settings.handsFreeEnabled)) return;
+  hf.active = true;
+  globalThis.__gatebookHandsFreeActive = true;
+  hf.session++;
+  const session = hf.session;
+  hf.transcript = [];
+  hf.details = { name: "", flat: "", phone: "", reason: "", vehicle: "", category: "", direction: "" };
+  hf.stillPrompted = false; hf.personLeftPending = false;
+  entry = { mode: "Visitor", photo: "", idPhoto: "", audio: "", guestPass: null,
+    otpVerified: false, clipId: null, handsFree: true, transcript: hf.transcript,
+    category: "", direction: "", draftVisitId: uid(), draftCode: genPassCode(), draftCreatedAt: Date.now() };
+  // UI reset + open
+  $("#hfOverlay").classList.remove("hidden");
+  $("#hfResult").classList.add("hidden"); $("#hfResult").innerHTML = "";
+  $("#hfDoneBtn").classList.add("hidden");
+  $("#hfDemoSms").classList.add("hidden");
+  $("#hfHeard").textContent = ""; $("#hfTyped").value = "";
+  ["#hfPhoto", "#hfIdPhoto"].forEach((id) => $(id).classList.add("hidden"));
+  hfSetStage("greeting"); hfRenderTranscript(); hfRenderChecklist();
+  const video = $("#hfVideo");
+  if (sensor.stream) { video.srcObject = sensor.stream; video.play().catch(() => {}); }
+  // 1) Capture immediately + ensure sensor video recording
+  if (db.settings.sensor && !sensor.stream) await startSensor();
+  if (sensor.stream) {
+    video.srcObject = sensor.stream; video.play().catch(() => {});
+    if (!sensor.recording) {
+      sensor.state = "recording";
+      startRecording(source === "manual" ? "manual" : "motion");
+    }
+    entry.clipId = sensor.clipId;
+    try {
+      entry.photo = captureFrame($("#sensorVideo").videoWidth ? $("#sensorVideo") : video);
+      if (entry.photo) { $("#hfPhoto").src = entry.photo; $("#hfPhoto").classList.remove("hidden"); }
+    } catch {}
+  }
+  hfSaveDraft();
+  // Person-left monitor
+  clearInterval(hf.monitor);
+  hf.monitor = setInterval(() => {
+    hfRenderChecklist();
+    if (!hf.active || hf.stillPrompted) return;
+    if (!["greeting", "collecting", "confirm", "otp", "photo"].includes(hf.stage)) return;
+    if (sensor.stream && sensor.absentSince &&
+        Date.now() - sensor.absentSince >= (db.settings.stopSeconds || 10) * 1000) {
+      hf.stillPrompted = true;
+      hf.personLeftPending = true;
+      try { hf.recognizer?.abort(); } catch {}
+      try { speechSynthesis.cancel(); } catch {}
+      if (hf.speakDone) hf.speakDone();
+      hfResolveInput({ personLeft: true });
+    }
+  }, 1000);
+  try {
+    // 2) Greeting, then FIRST question: coming in / flat owner / going out / delivery-service
+    const greeting = db.settings.greetingText || hfT().greeting;
+    await hfSpeak(greeting);
+    let intent = { branch: "unknown" };
+    for (let i = 0; i < 2 && intent.branch === "unknown"; i++) {
+      const answer = await hfAsk(i === 0 ? hfT().direction : hfT().directionAgain, {
+        options: [
+          { value: "visitor coming in", label: "🧑 Visitor coming in", sub: "లోపలికి వస్తున్నాను" },
+          { value: "flat owner", label: "🏠 Flat owner", sub: "నేను ఫ్లాట్ యజమానిని" },
+          { value: "going out", label: "🚪 Going out", sub: "బయటకు వెళ్తున్నాను" },
+          { value: "delivery", label: "📦 Delivery", sub: "డెలివరీ / పార్సెల్" },
+          { value: "service", label: "🛠️ Service", sub: "సర్వీస్ / రిపేర్" }
+        ]
+      });
+      intent = parseGateIntent(answer);
+      // A full sentence answer may already contain details — keep them
+      const parsed = parseSentence(normalizeSpokenNumbers(answer));
+      for (const k of ["name", "flat", "phone", "vehicle", "reason"])
+        if (parsed[k] && !hf.details[k]) hf.details[k] = parsed[k];
+      hfSaveDraft();
+    }
+    if (intent.branch === "unknown") intent = { branch: "visitor", category: "visitor", direction: "in", mode: "Visitor" };
+    hf.details.category = intent.category;
+    hf.details.direction = intent.direction;
+    entry.category = intent.category; entry.direction = intent.direction;
+    hfSaveDraft();
+    // 3) Branch
+    if (intent.branch === "owner") await hfOwnerInFlow();
+    else if (intent.branch === "out") await hfOutFlow();
+    else await hfVisitorFlow(intent.branch);
+    if (session !== hf.session) return;
+    hf.cooldownUntil = Date.now() + 30000;
+    hf.needLeave = true;
+    clearTimeout(hf.closeTimer);
+    hf.closeTimer = setTimeout(() => closeHandsFree(), 20000);
+  } catch (e) {
+    if (session !== hf.session) return;
+    const abandoned = !!(e && e.abandoned);
+    entry.abandonReason = abandoned ? "person-left" : "cancelled";
+    hfSetStage("abandoned");
+    hfSaveDraft("abandoned");
+    try { await hfSpeak(abandoned ? hfT().abandoned : hfT().cancelled); } catch {}
+    hf.cooldownUntil = Date.now() + 15000;
+    hf.needLeave = true;
+    clearTimeout(hf.closeTimer);
+    hf.closeTimer = setTimeout(() => closeHandsFree(), 5000);
+  } finally {
+    clearInterval(hf.monitor);
+    hfOrb("");
+    updateHandsFreeUI();
+  }
+}
+function closeHandsFree() {
+  clearTimeout(hf.closeTimer);
+  clearInterval(hf.monitor);
+  clearTimeout(hf.scanTimer);
+  hf.session++;
+  hf.active = false;
+  globalThis.__gatebookHandsFreeActive = false;
+  try { hf.recognizer?.abort(); } catch {}
+  try { speechSynthesis.cancel(); } catch {}
+  hfResolveInput({ text: "", cancelled: true });
+  $("#hfOverlay").classList.add("hidden");
+  show("gate");
+  updateHandsFreeUI();
+}
+function cancelHandsFree() {
+  if (!hf.active) return;
+  clearInterval(waitTimer);
+  if (entry) { entry.abandonReason = "cancelled"; hfSaveDraft("abandoned"); }
+  hf.session++;
+  try { hf.recognizer?.abort(); } catch {}
+  try { speechSynthesis.cancel(); } catch {}
+  if (hf.speakDone) hf.speakDone();
+  hfResolveInput({ text: "cancel", via: "touch" });
+  // The flow's cancel handling saves the abandoned draft; force-close shortly after
+  setTimeout(() => { if (hf.active) closeHandsFree(); }, 1200);
+}
+function hfSensorTick(person, now) {
+  if (person) {
+    hf.lastPersonAt = now;
+    if (hf.needLeave && hf.cooldownUntil < now) hf.needLeave = false;
+    if (hf.active) hf.stillPrompted = false;
+  } else if (hf.needLeave && sensor.absentSince && now - sensor.absentSince >= 2000) {
+    hf.needLeave = false; // person left: re-arm for the next arrival
+  }
+  if (hf.active || currentView !== "gate") return;
+  if (!db.settings.autoVoice || !db.settings.handsFreeEnabled) return;
+  if (hf.needLeave || now < hf.cooldownUntil) return;
+  if (person && sensor.personSince && now - sensor.personSince >= 1000 &&
+      (sensor.state === "detected" || sensor.state === "recording")) {
+    startHandsFree("auto");
+  }
+}
+function updateHandsFreeUI() {
+  const toggle = $("#hfToggle"), btn = $("#hfEnableBtn"), status = $("#hfGateStatus");
+  if (!toggle) return;
+  toggle.checked = !!(db.settings.autoVoice && db.settings.handsFreeEnabled);
+  btn.textContent = db.settings.handsFreeEnabled
+    ? "🎙️ Hands-free voice enabled ✓" : "🎙️ Enable hands-free voice";
+  status.textContent = hf.active
+    ? "🎙️ Voice conversation in progress…"
+    : db.settings.handsFreeEnabled && db.settings.autoVoice
+      ? "✅ Automatic voice is ON. When a person comes to the gate, GateBook will capture the photo, start video, ask by voice, listen, verify OTP, ask the flat owner and save the entry — no tapping needed. Keep this gate screen open."
+      : "When a person comes to the gate, GateBook will automatically ask by voice, listen to the answers, verify OTP, ask the flat owner, and save the entry — no tapping needed.";
+}
+async function enableHandsFree() {
+  // One user gesture: mic + camera/sensor + speaker permission
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((tr) => tr.stop());
+  } catch {
+    toast("Microphone permission denied — hands-free voice needs the mic. Manual entry still works.");
+    $("#hfGateStatus").textContent = "⚠️ Microphone permission denied. Allow the microphone in the browser, then tap Enable again. Manual entry still works.";
+    return false;
+  }
+  db.settings.sensor = true;
+  const sensorOk = await startSensor();
+  if (!sensorOk) $("#hfGateStatus").textContent =
+    "⚠️ Camera/sensor could not start, so automatic person detection will not work yet. Allow camera permission, then tap Enable again. Manual voice entry still works.";
+  db.settings.autoVoice = true;
+  db.settings.handsFreeEnabled = true;
+  saveDB(); updateHandsFreeUI();
+  try {
+    const u = new SpeechSynthesisUtterance(lang === "te"
+      ? "హ్యాండ్స్ ఫ్రీ వాయిస్ ఆన్ అయింది. వ్యక్తి రాగానే నేను మాట్లాడతాను."
+      : "Hands-free voice is on. I will speak when a person arrives.");
+    u.lang = lang === "te" ? "te-IN" : "en-IN";
+    speechSynthesis.speak(u);
+  } catch {}
+  toast("Hands-free voice enabled — person vaste automatic ga adugutundi 🎙️");
+  return true;
+}
+$("#hfEnableBtn").addEventListener("click", enableHandsFree);
+$("#hfToggle").addEventListener("change", async (e) => {
+  if (e.target.checked) {
+    if (!db.settings.handsFreeEnabled) await enableHandsFree();
+    else { db.settings.autoVoice = true; saveDB(); if (db.settings.sensor) startSensor(); }
+  } else {
+    db.settings.autoVoice = false; saveDB();
+    if (hf.active) cancelHandsFree();
+  }
+  updateHandsFreeUI();
+});
+$("#hfStartNowBtn").addEventListener("click", async () => {
+  if (!db.settings.handsFreeEnabled && !(await enableHandsFree())) return;
+  startHandsFree("manual");
+});
+$("#hfCancelBtn").addEventListener("click", cancelHandsFree);
+$("#hfDoneBtn").addEventListener("click", closeHandsFree);
+$("#hfRetryBtn").addEventListener("click", () => hfResolveInput({ retry: true }));
+$("#hfTypedForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("#hfTyped").value.trim();
+  if (!text) return;
+  $("#hfTyped").value = "";
+  $("#hfHeard").textContent = "“" + text + "”";
+  hfResolveInput({ text, via: "typed" });
+});
+$("#hfLangBtn").addEventListener("click", () => {
+  lang = lang === "en" ? "te" : "en";
+  db.settings.lang = lang; saveDB(); applyLang();
+  $("#hfLangBtn").textContent = lang === "en" ? "తెలుగు" : "English";
+});
+window.GateBookHandsFree = {
+  start: () => startHandsFree("manual"),
+  enable: enableHandsFree,
+  state: () => ({ active: hf.active, stage: hf.stage, details: hf.details })
+};
+
+
 /* ---------- init ---------- */
 loadDB();
 fillFlatSelects();
@@ -1658,6 +2757,8 @@ tickClock();
 updateInsideCount();
 show("gate");
 updateSensorUI();
+updateHandsFreeUI();
+$("#hfLangBtn").textContent = lang === "en" ? "తెలుగు" : "English";
 cleanupOldClips().catch(() => {});
 if (db.settings.sensor && navigator.permissions?.query) {
   navigator.permissions.query({ name: "camera" })
