@@ -771,14 +771,14 @@ async function manualAutoCapture() {
     entry.captureAttempts++;
     // Sample frames, keep the sharpest/brightest candidate; retake if blurry/dark.
     const candidates = [];
-    for (let i = 0; i < 8; i++) {
-      await new Promise((r) => setTimeout(r, 250));
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 150));
       if (!entry || entry.photo) return;
       const video = $("#camVideo");
       if (!video.videoWidth) continue;
       const metrics = frameMetrics(video);
       candidates.push({ metrics, img: captureFrame(video) });
-      if (isClearFrame(metrics) && metrics.score >= 90) break;
+      if (isClearFrame(metrics)) break; // clear frame kanipinchagane ventane teesuko
     }
     const best = pickBestFrame(candidates);
     if (best && captureQualityDecision(entry.captureAttempts, best.metrics) === "accept") {
@@ -1178,7 +1178,7 @@ function sensorNextState(state, ctx) {
   if (state === "idle") return ctx.person ? "detected" : "idle";
   if (state === "detected") {
     if (!ctx.person) return "idle";
-    return ctx.sustainedMs >= 1000 ? "present" : "detected";
+    return ctx.sustainedMs >= 500 ? "present" : "detected"; // person kanipinchagane ventane capture
   }
   if (state === "present") {
     return (!ctx.person && ctx.absentMs >= ctx.stopMs) ? "cooldown" : "present";
@@ -1253,7 +1253,7 @@ async function startSensor() {
   clearInterval(sensor.timer);
   sensor.timer = setInterval(sensorTick, 250);
   clearInterval(sensor.faceTimer);
-  sensor.faceTimer = setInterval(sensorFaceTick, 1000);
+  sensor.faceTimer = setInterval(sensorFaceTick, 500);
   updateSensorUI();
   return true;
 }
@@ -1310,6 +1310,15 @@ function sensorTick() {
     stopMs: (db.settings.stopSeconds || 10) * 1000
   });
   if (next !== sensor.state) {
+    if (next === "detected") {
+      // Person kanipinchagane ventane first photo teesuko (provisional);
+      // hands-free flow tarvata clear-photo quality check tho confirm chestundi.
+      try {
+        sensor.lastPhoto = captureFrame(video);
+        sensor.lastPhotoAt = now;
+      } catch {}
+      $("#sensorStatus").textContent = "Person kanipinchadu — photo teesanu. Clear photo confirm chestunna…";
+    }
     if (next === "present") {
       // Person arrived: capture their image immediately (photo only).
       try {
@@ -2845,8 +2854,8 @@ async function hfCaptureFirst() {
     entry.captureAttempts++;
     const candidates = [];
     const detector = ("FaceDetector" in window) ? (() => { try { return new FaceDetector({ fastMode: true }); } catch { return null; } })() : null;
-    for (let i = 0; i < 8; i++) {
-      await new Promise((r) => setTimeout(r, 250));
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 150));
       const src = $("#sensorVideo").videoWidth ? $("#sensorVideo") : video;
       if (!src.videoWidth) { if (!personPresent()) break; continue; }
       const metrics = frameMetrics(src);
@@ -2855,7 +2864,7 @@ async function hfCaptureFirst() {
         metrics.score = frameQualityScore(metrics);
       }
       candidates.push({ metrics, img: captureFrame(src) });
-      if (isClearFrame(metrics) && metrics.score >= 90) break;
+      if (isClearFrame(metrics)) break; // clear frame kanipinchagane ventane teesuko
       if (!personPresent()) break;
     }
     const best = pickBestFrame(candidates);
@@ -3023,7 +3032,7 @@ function hfSensorTick(person, now) {
   if (hf.active || currentView !== "gate") return;
   if (!db.settings.autoVoice || !db.settings.handsFreeEnabled) return;
   if (hf.needLeave || now < hf.cooldownUntil) return;
-  if (person && sensor.personSince && now - sensor.personSince >= 1000 &&
+  if (person && sensor.personSince && now - sensor.personSince >= 500 &&
       (sensor.state === "detected" || sensor.state === "present")) {
     startHandsFree("auto");
   }
